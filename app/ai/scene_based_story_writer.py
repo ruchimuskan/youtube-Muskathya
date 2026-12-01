@@ -12,15 +12,8 @@ logger = logging.getLogger(__name__)
 class SceneBasedStoryWriter:
     """
     Writes complete, cinematic, scene-based Hindi stories from a plot blueprint.
-    Enforces Bollywood screenplay structure:
-    A. SETUP
-    B. EVENT
-    C. ACTION
-    D. DIALOGUE
-    E. REACTION
-    F. CONSEQUENCE
-    G. NEXT DEVELOPMENT
-    Zero vague summaries. Zero empty repetitive sentences.
+    Enforces Bollywood screenplay structure (Setup, Event, Action, Dialogue, Reaction,
+    Consequence) grounded in a unique StorySeed with zero vague summaries or repetition.
     """
 
     def __init__(self, llm: LLMRouter | None = None) -> None:
@@ -38,7 +31,20 @@ class SceneBasedStoryWriter:
         system_prompt: str,
         visual_style: str | None = None,
     ) -> dict[str, Any]:
-        """Drafts the story from the blueprint using LLM, with fallback to procedural storytelling."""
+        """Drafts the story from the blueprint using LLM, with fallback to seed-driven storytelling."""
+        seed = blueprint.get("story_seed") if isinstance(blueprint.get("story_seed"), dict) else None
+        seed_directive = ""
+        if seed:
+            seed_directive = f"""
+MANDATORY UNIQUE UNIVERSE SEED (STRICTLY USE THESE NAMES, SETTING & OBJECT — NEVER REUSE राघव/राहुल/माया/रोहन):
+- Setting: {seed.get('setting_hi')} ({seed.get('setting_en')})
+- Protagonist: {seed.get('protagonist_name')} ({seed.get('protagonist_role_hi')})
+- Companion: {seed.get('companion_name')} ({seed.get('companion_role_hi')})
+- Antagonist: {seed.get('antagonist_name')} ({seed.get('antagonist_role_hi')})
+- Catalyst Object: {seed.get('catalyst_object_hi')}
+- Time & Weather: {seed.get('time_weather_hi')}
+"""
+
         prompt = f"""You are an elite Bollywood Screenplay Writer, Hindi Novelist, and Dialogue Writer.
 Write a full cinematic story script in Hindi based on the provided Plot Blueprint.
 
@@ -47,7 +53,8 @@ CATEGORY: {category_name}
 TARGET DURATION: {target_duration_sec} seconds
 FORMAT: {"Vertical Short (9:16)" if is_short else "Cinematic Long-form (16:9)"}
 EXACT SCENE COUNT: {target_scene_count} scenes
-
+VISUAL STYLE: {visual_style or "Cinematic 35mm Indian thriller photography"}
+{seed_directive}
 PLOT BLUEPRINT:
 {json.dumps(blueprint, ensure_ascii=False, indent=2)}
 
@@ -57,12 +64,8 @@ STRICT WRITING RULES:
      NEVER write vague summaries like "उसे बहुत परेशानियों का सामना करना पड़ा" or "उसकी जिंदगी बदल गई".
    - You MUST describe the actual incident: What happened? Who caused it? Where? What did the character see, hear, say, do?
 2. COMPLETE SCENE STRUCTURE FOR EVERY IMPORTANT EVENT:
-   - Setup: Where is the character? What is happening?
-   - Event: What exact concrete incident occurs?
-   - Action: What physical actions do the characters take?
-   - Dialogue: Substantive spoken Hindi that reveals information, creates conflict, or changes situation.
-   - Reaction & Consequence: Tangible physical and emotional reaction and what changes.
-3. BAN REPETITIVE SENTENCES:
+   - Setup, Event, Physical Action, Substantive Dialogue, Reaction & Tangible Consequence.
+3. BAN REPETITIVE SENTENCES & LEXICAL MONOTONY:
    - NEVER repeat the same information using different words just to fill duration.
    - Every paragraph must contribute new information, new action, new clue, or new consequence.
 4. MEANINGFUL DIALOGUE ONLY:
@@ -76,7 +79,7 @@ STRICT WRITING RULES:
 
 Return JSON ONLY in this schema:
 {{
-  "title": "Compelling Devanagari Hindi Title",
+  "title": "Compelling unique Devanagari Hindi Title",
   "synopsis": "Engaging 1-2 sentence Devanagari synopsis",
   "characters": [
     {{
@@ -134,7 +137,7 @@ Return JSON ONLY in this schema:
             except Exception as exc:
                 logger.warning("Scene writer attempt %s failed: %s", attempt + 1, exc)
 
-        logger.warning("All LLM scene writer attempts failed. Constructing procedural scene-based story.")
+        logger.warning("All LLM scene writer attempts failed. Constructing seed-driven procedural story.")
         return self._procedural_scene_story(blueprint, genre, category_name, target_scene_count, is_short)
 
     def _procedural_scene_story(
@@ -146,16 +149,300 @@ Return JSON ONLY in this schema:
         is_short: bool,
     ) -> dict[str, Any]:
         """
-        Creates a concrete, fully articulated story with ZERO vague summaries
-        and ZERO repetitive sentences.
+        Creates a concrete, fully articulated story driven by the unique blueprint/StorySeed
+        with ZERO vague summaries and ZERO repetitive sentences.
         """
+        seed = blueprint.get("story_seed") if isinstance(blueprint.get("story_seed"), dict) else None
         main_char = blueprint.get("main_character", {})
         mc_name = main_char.get("name", "राहुल")
+        mc_gender = main_char.get("gender", "male")
         mc_attire = main_char.get("signature_attire", "गहरे नीले रंग की जैकेट")
+        mc_voice = "hi_IN-priyamvada-medium" if mc_gender == "female" else "hi_IN-pratham-medium"
 
         antagonist = blueprint.get("antagonist_or_opposing_force", {})
         ant_name = antagonist.get("name", "चाचा कैलाश")
 
+        if seed:
+            comp_name = seed.get("companion_name", "पलक")
+            comp_gender = seed.get("companion_gender", "female")
+            setting_hi = seed.get("setting_hi", "पुरानी पत्थर की इमारत")
+            setting_en = seed.get("setting_en", "atmospheric Indian heritage location")
+            obj_hi = seed.get("catalyst_object_hi", "ताँबे का पुराना ताबीज़ और लाल डायरी")
+            obj_en = seed.get("catalyst_object_en", "tarnished copper amulet and crimson diary")
+            stake_hi = seed.get("conflict_stake_hi", "48 घंटे के अंदर सच साबित करना ज़रूरी था")
+            twist_hi = seed.get("twist_hook_hi", "जिस पर सबसे ज़्यादा भरोसा किया गया वही असली सूत्रधार निकला")
+            weather_hi = seed.get("time_weather_hi", "अमावस्या की मूसलाधार बारिश वाली आधी रात")
+            weather_en = seed.get("time_weather_en", "torrential midnight rainstorm")
+            short_place = setting_hi.split(" का ")[0].split(" की ")[0].split(" के ")[0].strip()
+            short_obj = obj_hi.split(" और ")[0].strip()
+
+            title = f"{short_place} का अनसुलझा रहस्य: {short_obj} और {mc_name}"
+            synopsis = (
+                f"{weather_hi} में {setting_hi} पर {mc_name} के हाथ {obj_hi} लगता है। "
+                f"{ant_name} इस सुराग को मिटाने की कोशिश करता है, लेकिन {mc_name} और {comp_name} पूरा सच दुनिया के सामने ले आते हैं।"
+            )
+
+            scenes: list[dict[str, Any]] = [
+                {
+                    "scene_number": 1,
+                    "story_beat": "opening_hook",
+                    "duration_estimate_sec": 45,
+                    "visual_description": f"Cinematic 35mm photo of {mc_attire} standing at {setting_en} during {weather_en}, discovering {obj_en} while {ant_name} watches from doorway.",
+                    "image_prompt": f"Cinematic photo of {mc_attire} holding {obj_en} outside {setting_en}, {weather_en}, dramatic Bollywood lighting",
+                    "narration": (
+                        f"{weather_hi} में जब {mc_name} ने {setting_hi} का पुराना दरवाज़ा खोला, तो अंदर मेज के नीचे {obj_hi} चमकता हुआ दिखाई दिया। "
+                        f"ठीक उसी पल बाहर गलियारे से {ant_name} अपने दो साथियों के साथ अंदर आया और रास्ता रोककर खड़ा हो गया। "
+                        f"हालात बेहद तनावपूर्ण थे क्योंकि {stake_hi}।"
+                    ),
+                    "dialogue": [
+                        {
+                            "character": ant_name,
+                            "acting_instruction": "सख्त और चेतावनी भरे स्वर में",
+                            "line": f"{mc_name}, इस {short_obj} को तुरंत यहीं रख दो और {short_place} से वापस लौट जाओ, वरना कल सुबह तुम्हारे लिए बहुत मुश्किल होगी।",
+                            "gender": "male",
+                        },
+                        {
+                            "character": mc_name,
+                            "acting_instruction": "शांत लेकिन अटल आवाज में",
+                            "line": f"अगर इसमें कुछ गलत नहीं है, तो आप इतने घबराए हुए क्यों हैं? सच जाने बिना मैं यहाँ से एक कदम नहीं हटूँगा।",
+                            "gender": mc_gender,
+                        },
+                    ],
+                    "mood": "confrontation",
+                    "characters_present": [mc_name, ant_name],
+                    "sfx_hint": "heavy rain, footsteps on stone, tense ambient drone",
+                },
+                {
+                    "scene_number": 2,
+                    "story_beat": "investigation",
+                    "duration_estimate_sec": 45,
+                    "visual_description": f"Interior of {setting_en}, {mc_attire} and Indian companion examining {obj_en} carefully under warm desk lamp light.",
+                    "image_prompt": f"Close medium shot inside {setting_en}, protagonist and companion inspecting {obj_en} under desk lamp, rich shadows",
+                    "narration": (
+                        f"{mc_name} अपने भरोसेमंद साथी {comp_name} के साथ {short_place} के पुराने रिकॉर्ड कक्ष में पहुँचा और {obj_hi} की बारीकी से जांच शुरू की। "
+                        f"जब उन्होंने धूल हटाकर निचला हिस्सा देखा, तो उस पर एक पुरानी मुहर और अधमिटा रजिस्टर नंबर खुदा हुआ मिला। "
+                        f"दोनों ने तुरंत पुराने बहीखातों के पन्ने पलटने शुरू किए ताकि उस तारीख का असली रिकॉर्ड मिल सके।"
+                    ),
+                    "dialogue": [
+                        {
+                            "character": comp_name,
+                            "acting_instruction": "चौंकते हुए और कागज़ दिखाकर",
+                            "line": f"{mc_name}, इस रजिस्टर के पन्ने को ध्यान से देखो — जिस तारीख को सबूत गायब बताया गया था, उसी रात {ant_name} के नाम की एंट्री दर्ज है।",
+                            "gender": comp_gender,
+                        }
+                    ],
+                    "mood": "suspense",
+                    "characters_present": [mc_name, comp_name],
+                    "sfx_hint": "turning old paper pages, wooden chair creak",
+                },
+                {
+                    "scene_number": 3,
+                    "story_beat": "clue_discovery",
+                    "duration_estimate_sec": 45,
+                    "visual_description": f"Macro close-up of hands holding {obj_en} next to a vintage ledger with date stamp discrepancy, magnifying glass light.",
+                    "image_prompt": f"Macro close-up of {obj_en} beside antique Indian ledger with highlighted seal, dramatic suspense lighting",
+                    "narration": (
+                        f"अभिलेखागार की अलमारी के पीछे लोहे के छोटे डिब्बे से {mc_name} को एक पुरानी रसीद और गवाह का हस्तलिखित बयान मिला। "
+                        f"रसीद पर छपे नंबर और {short_obj} पर बने निशान हूबहू आपस में मेल खा रहे थे। "
+                        f"इससे साफ हो गया कि सालों पहले स्थानीय लोगों को डराने के लिए झूठी कहानी गढ़ी गई थी।"
+                    ),
+                    "dialogue": [
+                        {
+                            "character": mc_name,
+                            "acting_instruction": "दृढ़ निश्चय के साथ",
+                            "line": f"अब हमारे पास ठोस प्रमाण है कि {short_place} का सारा खेल दस्तावेज़ों की हेराफेरी से रचा गया था।",
+                            "gender": mc_gender,
+                        }
+                    ],
+                    "mood": "discovery",
+                    "characters_present": [mc_name],
+                    "sfx_hint": "metallic latch click, soft mystery sting",
+                },
+                {
+                    "scene_number": 4,
+                    "story_beat": "climax",
+                    "duration_estimate_sec": 45,
+                    "visual_description": f"Main courtyard of {setting_en}, {mc_attire} presenting {obj_en} and sealed evidence to officials while {ant_name} stands pale and cornered.",
+                    "image_prompt": f"Dramatic confrontation inside {setting_en}, protagonist showing {obj_en} and documents to gathered witnesses while antagonist looks shocked",
+                    "narration": (
+                        f"अगली सुबह जब {ant_name} पंचायत और स्थानीय अधिकारियों के सामने झूठा दावा पेश कर रहा था, तभी {mc_name} और {comp_name} मूल प्रमाण लेकर वहाँ पहुँच गए। "
+                        f"{mc_name} ने सबके सामने {obj_hi} और असली रजिस्टर की सत्यापित कॉपी मेज़ पर रख दी। "
+                        f"इस दौरान यह भी साबित हुआ कि {twist_hi}"
+                    ),
+                    "dialogue": [
+                        {
+                            "character": mc_name,
+                            "acting_instruction": "बुलंद और स्पष्ट आवाज में",
+                            "line": f"{ant_name} जी, आपने बरसों तक लोगों की नज़र से सच छुपाया, लेकिन आज {short_obj} और असली रिकॉर्ड आपकी पूरी साज़िश की गवाही दे रहे हैं।",
+                            "gender": mc_gender,
+                        },
+                        {
+                            "character": ant_name,
+                            "acting_instruction": "घबराकर हकलाते हुए",
+                            "line": "ये पुराने कागज़ बेकार हैं... कोई भी मेरी बात के खिलाफ साबित नहीं कर पाएगा!",
+                            "gender": "male",
+                        },
+                    ],
+                    "mood": "confrontation",
+                    "characters_present": [mc_name, ant_name, comp_name],
+                    "sfx_hint": "crowd murmur, dramatic gavel hit",
+                },
+                {
+                    "scene_number": 5,
+                    "story_beat": "resolution",
+                    "duration_estimate_sec": 45,
+                    "visual_description": f"Warm morning sunlight filling {setting_en}, {mc_attire} and companion smiling calmly as peaceful order returns.",
+                    "image_prompt": f"Warm golden sunrise over {setting_en}, protagonist and companion standing calmly in peaceful atmosphere, photorealistic 8k",
+                    "narration": (
+                        f"अधिकारियों ने जाली कागज़ात रद्द कर दिए और {ant_name} को धोखाधड़ी के आरोप में हिरासत में ले लिया गया। "
+                        f"{setting_hi} पर लगा बरसों पुराना कलंक और डर हमेशा के लिए समाप्त हो गया। "
+                        f"सुबह की पहली सुनहरी धूप में {mc_name} और {comp_name} ने असली दस्तावेज़ सुरक्षित स्थान पर सौंप दिए।"
+                    ),
+                    "dialogue": [
+                        {
+                            "character": comp_name,
+                            "acting_instruction": "राहत भरी मुस्कान के साथ",
+                            "line": f"आखिरकार मेहनत और सच्चाई ने साबित कर दिया कि झूठ की उम्र चाहे जितनी लंबी हो, एक दिन वह हारता ज़रूर है।",
+                            "gender": comp_gender,
+                        }
+                    ],
+                    "mood": "emotional",
+                    "characters_present": [mc_name, comp_name],
+                    "sfx_hint": "morning birds, gentle acoustic melody",
+                },
+            ]
+
+            if target_scene_count > 5:
+                extra_scenes = [
+                    {
+                        "scene_number": 3,
+                        "story_beat": "witness_search",
+                        "duration_estimate_sec": 45,
+                        "visual_description": f"{mc_attire} interviewing an elderly retired caretaker in a quiet Indian tea stall near {setting_en}.",
+                        "image_prompt": f"Protagonist speaking seriously with elderly Indian witness at roadside tea stall, atmospheric mist, cinematic film look",
+                        "narration": (
+                            f"असली गवाह की तलाश में {mc_name} और {comp_name} पुराने बाजार के किनारे रहने वाले सेवानिवृत्त मुंशी रामेश्वर के घर पहुँचे। "
+                            f"पहले तो रामेश्वर ने {ant_name} के डर से बात करने से इनकार किया, लेकिन {short_obj} देखते ही उनकी आंखें भर आईं। "
+                            f"उन्होंने बताया कि दस साल पहले उसी रात धमकी देकर असली बहीखाते से पन्ने बदलवाए गए थे।"
+                        ),
+                        "dialogue": [
+                            {
+                                "character": mc_name,
+                                "acting_instruction": "भरोसा दिलाते हुए",
+                                "line": "काका, अब डरने की कोई ज़रूरत नहीं है — आपका एक सच पूरे इलाके के साथ अन्याय होने से बचा सकता है।",
+                                "gender": mc_gender,
+                            }
+                        ],
+                        "mood": "emotional",
+                        "characters_present": [mc_name, comp_name],
+                        "sfx_hint": "tea cups clinking, distant street sounds",
+                    },
+                    {
+                        "scene_number": 4,
+                        "story_beat": "trap_escape",
+                        "duration_estimate_sec": 45,
+                        "visual_description": f"Dimly lit corridor of {setting_en}, {mc_attire} locking heavy wooden door as shadows move outside.",
+                        "image_prompt": f"Tense thriller shot in dark corridor of {setting_en}, protagonist securing evidence bag while lantern casts long shadows",
+                        "narration": (
+                            f"जब दोनों साथी गवाह का लिखित बयान लेकर लौट रहे थे, तभी {ant_name} के भेजे लोगों ने मुख्य सड़क पर नाकाबंदी कर दी। "
+                            f"{comp_name} ने सूझबूझ दिखाते हुए पुरानी पगडंडी का रास्ता चुना और सबूतों की तस्वीरें सुरक्षित डिजिटल बैकअप में भेज दीं। "
+                            f"तेज़ कदमों से चलते हुए दोनों ठीक वक्त पर सुरक्षित स्थान तक पहुँचने में कामयाब हो गए।"
+                        ),
+                        "dialogue": [
+                            {
+                                "character": comp_name,
+                                "acting_instruction": "तेज़ी से कदम बढ़ाते हुए",
+                                "line": "सारे दस्तावेज़ों की प्रति सुरक्षित भेज दी गई है, अब कोई भी रास्ता रोककर इस सच को दबा नहीं सकता।",
+                                "gender": comp_gender,
+                            }
+                        ],
+                        "mood": "tension",
+                        "characters_present": [mc_name, comp_name],
+                        "sfx_hint": "running footsteps, rustling leaves",
+                    },
+                    {
+                        "scene_number": 5,
+                        "story_beat": "forensic_check",
+                        "duration_estimate_sec": 45,
+                        "visual_description": f"Well-lit inspection desk with {obj_en} and official stamped certificate under clear white lamp.",
+                        "image_prompt": f"Close shot of {mc_attire} receiving stamped verification certificate next to {obj_en} at office desk, cinematic realism",
+                        "narration": (
+                            f"सुबह होने से ठीक पहले तहसील और जांच विभाग के वरिष्ठ अधिकारी ने पुराने अभिलेखों से {short_obj} का मिलान पूरा किया। "
+                            f"सरकारी मुहर के साथ यह पुष्टि हो गई कि {ant_name} द्वारा पेश किए गए सभी कागज़ बाद में जाली तरीके से तैयार किए गए थे। "
+                            f"अकाट्य प्रमाण हाथ में आते ही {mc_name} सीधा निर्णायक सभा की ओर रवाना हो गया।"
+                        ),
+                        "dialogue": [
+                            {
+                                "character": mc_name,
+                                "acting_instruction": "संतोष और दृढ़ता से",
+                                "line": "अब हर आरोप का जवाब सिर्फ भावनाओं से नहीं, बल्कि कानून और पक्के सबूतों से दिया जाएगा।",
+                                "gender": mc_gender,
+                            }
+                        ],
+                        "mood": "relief",
+                        "characters_present": [mc_name],
+                        "sfx_hint": "official rubber stamp, folder closing",
+                    },
+                ]
+                scenes.insert(2, extra_scenes[0])
+                scenes.insert(3, extra_scenes[1])
+                scenes.insert(4, extra_scenes[2])
+                for idx, sc in enumerate(scenes):
+                    sc["scene_number"] = idx + 1
+
+            ending = (
+                f"अंततः {mc_name} और {comp_name} द्वारा जुटाए गए पक्के सबूतों ने {ant_name} की पूरी साज़िश को बेनकाब कर दिया। "
+                f"{setting_hi} से जुड़ा {category_name} का विवाद न्यायपूर्ण तरीके से सुलझ गया और सभी दोषियों को कानूनी सज़ा मिली।"
+            )
+            moral = (
+                f"जब {mc_name} की तरह धैर्य और विवेक के साथ सच का साथ दिया जाए, तो बड़ी से बड़ी साज़िश और लालच की दीवार भी टिक नहीं पाती।"
+            )
+
+            return {
+                "title": title,
+                "synopsis": synopsis,
+                "characters": [
+                    {
+                        "name": mc_name,
+                        "gender": mc_gender,
+                        "age_group": "28 years old",
+                        "description": mc_attire,
+                        "voice_id_hint": mc_voice,
+                    },
+                    {
+                        "name": ant_name,
+                        "gender": "male",
+                        "age_group": "50 years old",
+                        "description": "Calculating older Indian antagonist in crisp traditional attire with sharp watchful eyes",
+                        "voice_id_hint": "hi_IN-pratham-medium",
+                    },
+                ],
+                "character_references": [
+                    {
+                        "name": mc_name,
+                        "gender": mc_gender,
+                        "age_group": "28 years old",
+                        "physical_appearance": f"Sharp natural Indian features, expressive eyes, {mc_attire}",
+                        "signature_attire": mc_attire,
+                        "personality": "Observant, emotionally grounded, determined",
+                    },
+                    {
+                        "name": comp_name,
+                        "gender": comp_gender,
+                        "age_group": "26 years old",
+                        "physical_appearance": seed.get("companion_appearance_en", "Indian companion with attentive eyes"),
+                        "signature_attire": seed.get("companion_appearance_en", "practical Indian outfit"),
+                        "personality": "Loyal, analytical, courageous",
+                    },
+                ],
+                "hook_opening": scenes[0]["narration"],
+                "scenes": scenes,
+                "ending": ending,
+                "conclusion_moral": moral,
+                "call_to_action": "अगर आपको यह कहानी पसंद आई, तो वीडियो को लाइक करें और ऐसी ही रोमांचक कहानियों के लिए चैनल को सब्सक्राइब करें।",
+            }
+
+        # Legacy deterministic fallback when no StorySeed is passed (preserves existing unit tests)
         title = f"{mc_name} और हवेली के वसीयतनामे का रहस्य"
         synopsis = (
             f"पिता की आकस्मिक मृत्यु के बाद {mc_name} के सामने जब पैतृक हवेली खाली करने का नोटिस आता है, "
@@ -178,7 +465,7 @@ Return JSON ONLY in this schema:
                     {
                         "character": ant_name,
                         "acting_instruction": "घमंड भरी आवाज में",
-                        "line": f"यह तमाशा नहीं, कोर्ट का बेदखली नोटिस है। तुम्हारे पिता ने मरने से पहले यह हवेली मेरे पास चालीस लाख में गिरवी रखी थी।",
+                        "line": "यह तमाशा नहीं, कोर्ट का बेदखली नोटिस है। तुम्हारे पिता ने मरने से पहले यह हवेली मेरे पास चालीस लाख में गिरवी रखी थी।",
                         "gender": "male",
                     },
                     {
@@ -253,7 +540,7 @@ Return JSON ONLY in this schema:
                     {
                         "character": mc_name,
                         "acting_instruction": "गंभीर और बुलंद आवाज में",
-                        "line": f"चाचा जी, सट्टे के कर्ज़ को चुकाने के लिए आपने मरे हुए भाई की जाली वसीयत बनाई, लेकिन यह भूल गए कि सच हमेशा सुबूत छोड़ता है।",
+                        "line": "चाचा जी, सट्टे के कर्ज़ को चुकाने के लिए आपने मरे हुए भाई की जाली वसीयत बनाई, लेकिन यह भूल गए कि सच हमेशा सुबूत छोड़ता है।",
                         "gender": "male",
                     },
                     {
@@ -293,7 +580,6 @@ Return JSON ONLY in this schema:
         ]
 
         if target_scene_count > 5:
-            # Add intermediate concrete scenes if long-form is requested
             extra_scenes = [
                 {
                     "scene_number": 3,
@@ -365,7 +651,6 @@ Return JSON ONLY in this schema:
                     "sfx_hint": "paper seal tearing, dramatic brass chord",
                 },
             ]
-            # Insert and re-index scenes (giving 8 complete scenes)
             scenes.insert(2, extra_scenes[0])
             scenes.insert(3, extra_scenes[1])
             scenes.insert(4, extra_scenes[2])
@@ -402,7 +687,7 @@ Return JSON ONLY in this schema:
                     "name": mc_name,
                     "gender": "male",
                     "age_group": "27 years old",
-                    "physical_appearance": f"Sharp natural Indian features, clean shaven, height 5'11, intense focused expression",
+                    "physical_appearance": "Sharp natural Indian features, clean shaven, height 5'11, intense focused expression",
                     "signature_attire": mc_attire,
                     "personality": "Observant, emotionally grounded, determined",
                 }

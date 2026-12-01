@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-from PIL import Image
+from PIL import Image, ImageOps
 
 from app.config import get_settings
 from app.images.image_validator import is_valid_scene_image
@@ -17,8 +17,8 @@ logger = logging.getLogger(__name__)
 
 class OpenAIImageGenerator:
     """
-    Native OpenAI Images API generator (DALL-E 3).
-    Produces 1792x1024 photorealistic widescreen Bollywood movie poster key art.
+    Native OpenAI Images API generator (gpt-image-1 / DALL-E 3).
+    Produces photorealistic widescreen Bollywood movie poster key art.
     """
 
     def __init__(self) -> None:
@@ -34,7 +34,7 @@ class OpenAIImageGenerator:
         size: tuple[int, int] = (1280, 720),
         *,
         model: str | None = None,
-        quality: str = "standard",
+        quality: str = "hd",
         style: str = "vivid",
     ) -> Path:
         if not self.is_available():
@@ -47,22 +47,38 @@ class OpenAIImageGenerator:
             "Content-Type": "application/json",
         }
 
-        # DALL-E 3 accepts 1792x1024, 1024x1024, or 1024x1792
-        if "dall-e-3" in chosen_model.lower():
+        lower_model = chosen_model.lower()
+        is_gpt_image = "gpt-image" in lower_model
+
+        if is_gpt_image:
+            native_size = "1536x1024" if target_w >= target_h else "1024x1536"
+            payload: dict[str, Any] = {
+                "model": chosen_model,
+                "prompt": prompt[:4000],
+                "size": native_size,
+                "n": 1,
+                "quality": "high" if quality in ("hd", "high") else "medium",
+            }
+        elif "dall-e-3" in lower_model:
             native_size = "1792x1024" if target_w >= target_h else "1024x1792"
+            payload = {
+                "model": chosen_model,
+                "prompt": prompt[:4000],
+                "size": native_size,
+                "n": 1,
+                "response_format": "b64_json",
+                "quality": "hd" if quality in ("hd", "high") else "standard",
+                "style": style,
+            }
         else:
             native_size = "1024x1024"
-
-        payload: dict[str, Any] = {
-            "model": chosen_model,
-            "prompt": prompt[:4000],
-            "size": native_size,
-            "n": 1,
-            "response_format": "b64_json",
-        }
-        if "dall-e-3" in chosen_model.lower():
-            payload["quality"] = quality
-            payload["style"] = style
+            payload = {
+                "model": chosen_model,
+                "prompt": prompt[:4000],
+                "size": native_size,
+                "n": 1,
+                "response_format": "b64_json",
+            }
 
         url = "https://api.openai.com/v1/images/generations"
         logger.info("Requesting OpenAI image generation (%s, %s)...", chosen_model, native_size)
@@ -97,7 +113,12 @@ class OpenAIImageGenerator:
 
         out.parent.mkdir(parents=True, exist_ok=True)
         with Image.open(BytesIO(raw_bytes)) as im:
-            im = im.convert("RGB").resize((target_w, target_h), Image.Resampling.LANCZOS)
+            im = ImageOps.fit(
+                im.convert("RGB"),
+                (target_w, target_h),
+                method=Image.Resampling.LANCZOS,
+                centering=(0.5, 0.38),
+            )
             im.save(out, format="PNG", optimize=True)
 
         if not is_valid_scene_image(out):

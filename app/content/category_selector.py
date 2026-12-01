@@ -7,11 +7,13 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.ai.providers import LLMRouter
+from app.ai.story_seed_engine import StoryHistoryRegistry, pick_unique_seed
 from app.content.categories import CATEGORIES, get_category
 from app.content.category_config import load_category_config
 from app.database import Repository, session_scope
 from sqlalchemy import desc, select
 from app.database.models import StoryProject, VideoPerformanceSnapshot
+from app.youtube.recent_uploads import fetch_recent_youtube_uploads, infer_category_from_video
 
 logger = logging.getLogger(__name__)
 
@@ -35,9 +37,19 @@ class CategorySelector:
     def __init__(self, llm: LLMRouter | None = None) -> None:
         self.llm = llm or LLMRouter()
         self.config = load_category_config()
+        self._yt_uploads_cache: list[dict[str, str]] | None = None
 
-    def _recent_category_counts(self, limit: int = 12) -> Counter[str]:
+    def _recent_youtube_uploads(self) -> list[dict[str, str]]:
+        if self._yt_uploads_cache is None:
+            self._yt_uploads_cache = fetch_recent_youtube_uploads(50)
+        return self._yt_uploads_cache
+
+    def _recent_category_history(
+        self, enabled: list[str], limit: int = 12
+    ) -> tuple[Counter[str], list[str]]:
+        """Returns (counts, ordered_recent_categories) from local DB + YouTube uploads."""
         counts: Counter[str] = Counter()
+        ordered: list[str] = []
         with session_scope() as session:
             rows = list(
                 session.scalars(select(StoryProject).order_by(desc(StoryProject.created_at)).limit(limit))
@@ -45,7 +57,19 @@ class CategorySelector:
             for row in rows:
                 sj = row.story_json or {}
                 cid = sj.get("content_category_id") or row.genre
+                if cid in CATEGORIES:
+                    counts[cid] += 1
+                    ordered.append(cid)
+
+        for vid in self._recent_youtube_uploads():
+            cid = infer_category_from_video(vid, enabled)
+            if cid:
                 counts[cid] += 1
+                ordered.append(cid)
+        return counts, ordered
+
+    def _recent_category_counts(self, limit: int = 12) -> Counter[str]:
+        counts, _ = self._recent_category_history(list(CATEGORIES.keys()), limit=limit)
         return counts
 
     def _performance_by_genre(self) -> dict[str, float]:
@@ -71,12 +95,22 @@ class CategorySelector:
         return {k: (sum(v) / len(v) if v else 0) for k, v in scores.items()}
 
     def _weighted_choice(self, enabled: list[str], weights: dict[str, float]) -> str:
-        recent = self._recent_category_counts()
+        recent, ordered_recent = self._recent_category_history(enabled)
         perf = self._performance_by_genre()
+
+        exclude_n = min(len(enabled) - 1, 4)
+        recent_block: set[str] = set()
+        for cid in ordered_recent:
+            if cid in enabled and cid not in recent_block:
+                recent_block.add(cid)
+                if len(recent_block) >= exclude_n:
+                    break
+
+        pool = [c for c in enabled if c not in recent_block] or enabled
         adjusted: dict[str, float] = {}
-        for cid in enabled:
+        for cid in pool:
             base = weights.get(cid, get_category(cid).default_weight)
-            penalty = 0.85 ** recent.get(cid, 0)
+            penalty = 0.5 ** recent.get(cid, 0)
             boost = 1.0 + min(perf.get(cid, 0) / 10_000.0, 0.25)
             adjusted[cid] = max(base * penalty * boost, 0.01)
         ids = list(adjusted.keys())
@@ -158,78 +192,15 @@ class CategorySelector:
     def _research_topic(
         self, category_id: str, genre: str, is_short: bool, topic_hint: str | None = None
     ) -> dict[str, Any]:
-        recent_topics: list[str] = []
-        with session_scope() as session:
-            for row in session.scalars(
-                select(StoryProject).order_by(desc(StoryProject.created_at)).limit(15)
-            ):
-                sj = row.story_json or {}
-                t = sj.get("title") or row.title
-                if t:
-                    recent_topics.append(str(t))
+        from app.ai.topic_researcher import TopicResearcher
 
-        lessons: list[str] = []
-        with session_scope() as session:
-            for row in Repository(session).get_recent_lessons(10):
-                lessons.append(f"[{row.category}] {row.lesson}")
-
-        prompt = f"""You are an elite Indian thriller novelist, Bollywood screenplay strategist, and high-retention YouTube content creator.
-Category: {category_id} ({get_category(category_id).name_hi})
-Genre: {genre}
-Format: {"Short 30-60s" if is_short else "Long-form Hindi story video (6-12 min)"}
-
-STRICT PROHIBITION - REJECT GENERIC CONCEPTS:
-- NO repeated poor girl/rich boy love stories.
-- NO generic mother-son sacrifice melodrama.
-- NO predictable village moral lectures.
-- NO repetitive ghost/daayan stories.
-- NO stories where everything is obvious from the start.
-
-CONCEPT REQUIREMENTS:
-1. Originality: Fresh Indian setting, realistic dilemma, high stakes.
-2. Cold Hook (First 10s): An unexpected incident, shocking dialogue, betrayal, or impossible situation.
-3. Suspense & Twists: Must have strong potential for mid-story revelations and an unpredictable climax.
-4. Relatability: Believable character motivations, natural Hindi speaking tone.
-5. Thumbnail Potential: High curiosity gap that makes viewers stop scrolling.
-
-Channel lessons:
-{chr(10).join(lessons) if lessons else "None yet"}
-
-Avoid repeating these recent titles:
-{", ".join(recent_topics[:10]) if recent_topics else "none"}
-
-User topic hint (must follow if set): {topic_hint or "none"}
-
-Pick ONE original, highly addictive topic for category {category_id}.
-JSON only:
-{{
-  "main_topic": "Gripping Hindi topic title",
-  "audience_hook": "Shocking 0-10 second opening incident or dialogue",
-  "conflict_and_stakes": "Central dilemma and what characters stand to lose",
-  "planned_twist": "Unexpected but logical plot reversal with planted clues",
-  "search_intent": "Audience curiosity driver",
-  "suggested_keywords": ["..."],
-  "competition_note": "How this beats generic YouTube stories",
-  "uniqueness_note": "Why this is original and addictive",
-  "content_gap": "Fresh angle not covered by cliché channels"
-}}"""
-        try:
-            response = self.llm.complete(
-                prompt,
-                system="You are an elite Indian story creator and YouTube retention specialist. Output valid JSON only. 100% original, unpredictable concepts only.",
-                json_mode=True,
-            )
-            return self.llm.parse_json(response.text)
-        except Exception as exc:
-            logger.warning("Topic research LLM failed: %s. Using category fallback topic.", exc)
-            return {
-                "main_topic": topic_hint or f"{category_id.replace('_', ' ').title()} रहस्यमयी घटना",
-                "audience_hook": "एक भयानक सन्नाटा और एक अनसुलझा रहस्य...",
-                "conflict_and_stakes": "जीवन और मृत्यु का गहरा धर्मसंकट",
-                "planned_twist": "सच्चाई वो नहीं थी जो सामने दिख रही थी",
-                "search_intent": "रहस्य और रोमांच की सच्ची घटना",
-                "suggested_keywords": [category_id, "hindi story", "kahaniya"],
-                "competition_note": "Original cinematic narrative",
-                "uniqueness_note": "Deep suspense plot",
-                "content_gap": "Cinematic twists",
-            }
+        yt_titles = [v.get("title", "") for v in self._recent_youtube_uploads() if v.get("title")]
+        researcher = TopicResearcher(self.llm)
+        return researcher.suggest_topic(
+            language="hi",
+            genre=genre,
+            is_short=is_short,
+            avoid_topics=yt_titles,
+            category_id=category_id,
+            topic_hint=topic_hint,
+        )

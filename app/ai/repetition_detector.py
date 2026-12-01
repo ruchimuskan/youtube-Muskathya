@@ -57,7 +57,7 @@ class RepetitionDetector:
         "यह चाबी उस पुराने संदूक की है जिसे माँ ने तहखाने में छिपाया था।",
         "अब पीछे हटने से कुछ हासिल नहीं होगा, हमें उस कमरे की तलाशी लेनी ही पड़ेगी।",
         "उस रात हवेली में जो आग लगी थी, वह कोई हादसा नहीं बल्कि सोची-समझी साज़िश थी।",
-        "इस कागज़ के टुकड़े पर लिखी लिखावट पहचानी हुई लगती है... यह तो राघव की है!",
+        "इस कागज़ के टुकड़े पर लिखी लिखावट पहचानी हुई लगती है... यह दस्तखत बिल्कुल पुराने रजिस्टर से मेल खाते हैं!",
         "तुमने मुझसे यह सच क्यों छिपाया कि ज़मीन पहले ही किसी और के नाम हो चुकी थी?",
         "जब तक मैं उस अजनबी का चेहरा नहीं देख लेता, यहाँ से एक कदम भी पीछे नहीं हटूँगा।",
     ]
@@ -210,11 +210,12 @@ class RepetitionDetector:
 
     def clean_and_deduplicate(self, story: dict[str, Any]) -> dict[str, Any]:
         """
-        Procedurally cleans dialogue lines, deduplicates repeated lines,
-        and sanitizes narrator prefixes without losing story content.
+        Procedurally cleans dialogue lines, deduplicates repeated narration sentences
+        and dialogue lines, and sanitizes narrator prefixes without losing story content.
         """
         scenes = story.get("scenes") or []
         seen_dialogue_lines: set[str] = set()
+        seen_narr_sentences: set[str] = set()
         pool_idx = 0
 
         for sc in scenes:
@@ -222,6 +223,19 @@ class RepetitionDetector:
             narr = (sc.get("narration") or "").strip()
             # Clean narration of narrator labels
             narr = re.sub(r"^(?:सूत्रधार|Narrator|वॉइसओवर|Voiceover)\s*[:：\-]\s*", "", narr).strip()
+            if narr:
+                raw_sents = [s.strip() for s in re.split(r"(?<=[।?!])\s+", narr) if s.strip()]
+                unique_sents: list[str] = []
+                for sent in raw_sents:
+                    norm_s = self._normalize_hindi_text(sent)
+                    if len(norm_s) > 15 and norm_s in seen_narr_sentences:
+                        logger.info("Scene %s: Dropping duplicate narration sentence '%s'", sn, sent[:60])
+                        continue
+                    if len(norm_s) > 15:
+                        seen_narr_sentences.add(norm_s)
+                    unique_sents.append(sent)
+                if unique_sents:
+                    narr = " ".join(unique_sents)
             sc["narration"] = narr
 
             new_dialogues = []

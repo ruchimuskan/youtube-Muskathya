@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-from PIL import Image
+from PIL import Image, ImageOps
 
 from app.config import get_settings
 from app.images.image_validator import is_valid_scene_image
@@ -19,6 +19,10 @@ DEFAULT_CLOUDFLARE_IMAGE_MODELS: list[str] = [
     "@cf/black-forest-labs/flux-2-klein-4b",
     "@cf/leonardo/lucid-origin",
 ]
+
+
+class CloudflareImageQuotaExceeded(RuntimeError):
+    """Raised when Cloudflare daily free neuron allocation is exhausted."""
 
 
 class CloudflareImageGenerator:
@@ -71,7 +75,8 @@ class CloudflareImageGenerator:
                 f"https://api.cloudflare.com/client/v4/accounts/"
                 f"{self.settings.cloudflare_account_id}/ai/run/{model}"
             )
-            is_flux = any(k in model.lower() for k in ("flux", "schnell", "klein", "leonardo", "phoenix", "lucid"))
+            is_bfl_flux = any(k in model.lower() for k in ("flux", "schnell", "klein"))
+            is_flux = is_bfl_flux or any(k in model.lower() for k in ("leonardo", "phoenix", "lucid"))
             if is_flux:
                 payload: dict[str, Any] = {
                     "prompt": prompt[:2040],
@@ -91,21 +96,26 @@ class CloudflareImageGenerator:
                     "guidance": guidance if guidance is not None else self.settings.image_guidance,
                 }
 
-            if seed is not None:
+            # BFL flux models reject 'seed' with 400 Bad Request
+            if seed is not None and not is_bfl_flux:
                 payload["seed"] = seed
 
             try:
-                # Fast timeout (60s) so stuck cloud workers fail fast and retry quickly
                 with httpx.Client(timeout=httpx.Timeout(60.0, connect=15.0)) as client:
                     resp = client.post(url, headers=headers, json=payload)
                     if resp.status_code in (404, 410):
                         logger.warning(
-                            "Cloudflare image model %s returned HTTP %s (deprecated/not found). Trying fallback model...",
+                            "Cloudflare image model %s returned HTTP %s. Trying fallback model...",
                             model,
                             resp.status_code,
                         )
                         continue
                     if resp.status_code == 429:
+                        body_txt = resp.text[:250]
+                        if "neurons" in body_txt.lower() or "daily free allocation" in body_txt.lower():
+                            raise CloudflareImageQuotaExceeded(
+                                f"Cloudflare image daily neuron allocation reached: {body_txt}"
+                            )
                         logger.warning(
                             "Cloudflare image model %s returned 429 quota exceeded. Trying fallback model...",
                             model,
@@ -123,13 +133,21 @@ class CloudflareImageGenerator:
 
                 out.parent.mkdir(parents=True, exist_ok=True)
                 with Image.open(BytesIO(raw_bytes)) as im:
-                    im = im.convert("RGB").resize((target_w, target_h), Image.Resampling.LANCZOS)
+                    # Aspect-preserving focal crop prevents squished faces when Flux outputs 1:1
+                    im = ImageOps.fit(
+                        im.convert("RGB"),
+                        (target_w, target_h),
+                        method=Image.Resampling.LANCZOS,
+                        centering=(0.5, 0.38),
+                    )
                     im.save(out, format="PNG", optimize=True)
 
                 if not is_valid_scene_image(out):
                     raise RuntimeError(f"Generated image failed quality check: {out}")
 
                 return out
+            except CloudflareImageQuotaExceeded:
+                raise
             except Exception as exc:
                 last_exc = exc
                 logger.warning("Cloudflare image attempt failed on %s: %s", model, exc)

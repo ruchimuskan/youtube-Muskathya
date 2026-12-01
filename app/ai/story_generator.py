@@ -14,11 +14,13 @@ from app.ai.story_logic_validator import StoryLogicValidator
 from app.ai.story_quality_auditor import StoryQualityAuditor
 from app.ai.story_quality_checker import StoryQualityChecker, StoryQualityReport
 from app.ai.story_rewriter import StoryRewriter
+from app.ai.story_seed_engine import StoryHistoryRegistry, StorySeed, pick_unique_seed
 from app.ai.topic_researcher import TopicResearcher
 from app.ai.vague_sentence_detector import VagueSentenceDetector
 from app.config import get_settings
 from app.content.categories import category_story_block, get_category
 from app.database import Repository, session_scope
+from app.youtube.recent_uploads import fetch_recent_youtube_uploads
 
 logger = logging.getLogger(__name__)
 
@@ -151,7 +153,24 @@ class StoryGenerator:
         )
 
     def generate(self, req: StoryGenerationRequest) -> dict[str, Any]:
-        topic = req.topic_research or self.topics.suggest_topic(req.language, req.genre, req.is_short)
+        history = StoryHistoryRegistry()
+        yt_titles = [v.get("title", "") for v in fetch_recent_youtube_uploads(30) if v.get("title")]
+
+        topic = req.topic_research or self.topics.suggest_topic(
+            req.language,
+            req.genre,
+            req.is_short,
+            avoid_topics=yt_titles,
+            category_id=req.category_id,
+        )
+        seed_dict = topic.get("story_seed") if isinstance(topic, dict) else None
+        if isinstance(seed_dict, dict) and seed_dict.get("seed_id"):
+            seed = StorySeed(**seed_dict)
+        else:
+            seed = pick_unique_seed(req.category_id, external_titles=yt_titles, history=history)
+            if isinstance(topic, dict):
+                topic = {**topic, "story_seed": seed.to_dict()}
+
         lessons = self._lessons_block()
         category = get_category(req.category_id)
         cat_block = category_story_block(category)
@@ -161,8 +180,8 @@ class StoryGenerator:
 
         system = self._hindi_system() if req.language == "hi" else "You are an expert screenwriter. Output only valid JSON."
 
-        # ── Step 1: Generate Detailed Plot Blueprint (No Random Incidents) ──
-        logger.info("Generating plot blueprint for %s (%s)...", req.genre, category.name_hi)
+        # ── Step 1: Generate Detailed Plot Blueprint (Seed-Grounded, No Random Incidents) ──
+        logger.info("Generating plot blueprint for %s (%s, seed=%s)...", req.genre, category.name_hi, seed.seed_id)
         blueprint = self.blueprint_gen.generate_blueprint(
             genre=req.genre,
             category_name=category.name_hi,
@@ -170,6 +189,8 @@ class StoryGenerator:
             target_scene_count=target_scene_count,
             is_short=req.is_short,
         )
+        if isinstance(blueprint, dict) and not blueprint.get("story_seed"):
+            blueprint["story_seed"] = seed.to_dict()
 
         # ── Step 2: Write Complete Scene-Based Story (Show, Don't Tell) ──
         logger.info("Writing complete scene-based story from blueprint...")
@@ -186,10 +207,12 @@ class StoryGenerator:
         )
 
         if not story or not story.get("scenes"):
-            logger.warning("LLM story writer yielded empty scenes. Falling back to procedural engine.")
+            logger.warning("LLM story writer yielded empty scenes. Falling back to seed-driven procedural engine.")
             story = self._generate_fallback_story(req, topic)
 
         story["research"] = topic
+        story["seed_id"] = seed.seed_id
+        story["story_seed"] = seed.to_dict()
         story["content_category_id"] = req.category_id
         story["content_category_name"] = category.name_hi
         story["visual_style"] = req.visual_style or category.visual_style
@@ -238,6 +261,23 @@ class StoryGenerator:
             )
             story = self._clean_and_deduplicate(story)
             report = self.quality_checker.evaluate(story, blueprint=blueprint)
+
+        # Ensure generated title & concept never repeat past stories, DB, or YouTube uploads
+        if history.is_duplicate(
+            story.get("title", ""),
+            story.get("synopsis", ""),
+            external_titles=yt_titles,
+        ):
+            short_place = seed.setting_hi.split(" का ")[0].split(" की ")[0].split(" के ")[0].strip()
+            short_obj = seed.catalyst_object_hi.split(" और ")[0].strip()
+            story["title"] = f"{short_place} का अनसुलझा रहस्य: {short_obj} और {seed.protagonist_name}"
+
+        history.record(
+            title=story.get("title", "Untitled"),
+            category_id=req.category_id,
+            synopsis=story.get("synopsis", ""),
+            seed_id=seed.seed_id,
+        )
 
         story["quality_report"] = report.to_dict()
         story["quality_score"] = report.total_score
@@ -295,6 +335,15 @@ class StoryGenerator:
         line = re.sub(r"^[:：\-—,\s]+", "", line).strip()
         return character, emotion, line
 
+    DIVERSE_ATMOSPHERIC_ENRICHMENTS = [
+        "कमरे के चारों तरफ नज़र दौड़ाने पर धूल भरी अलमारी पर उंगलियों के ताज़ा निशान और खिड़की का हिलता पर्दा साफ दिखाई दे रहा था।",
+        "चारों तरफ गहरा सन्नाटा पसरा हुआ था और दरवाजे की दराज़ से आती ठंडी हवा किसी अनहोनी का साफ संकेत दे रही थी।",
+        "मेज़ पर बिखरे पुराने कागज़ात और बुझती हुई लालटेन की रोशनी में दीवारों पर लंबी परछाइयाँ डोलती नज़र आ रही थीं।",
+        "गलियारे के पुराने लकड़ी के तख्तों पर हर कदम के साथ धीमी चरमराहट गूँज रही थी और सांसें जैसे थम सी गई थीं।",
+        "दूर किसी कोने में पुरानी घड़ी की टिक-टिक और बाहर बरसती तेज़ बूंदों ने पूरे माहौल को और अधिक रहस्यमयी बना दिया था।",
+        "दीवार के पास रखे पुराने संदूक के ताले पर ताज़ा खरोंचें थीं, जिनसे साफ लग रहा था कि कोई अभी-अभी यहाँ तलाशी ले रहा था।",
+    ]
+
     def _clean_and_deduplicate(self, story: dict[str, Any]) -> dict[str, Any]:
         """Cleans, normalizes, and deduplicates dialogue and characters using RepetitionDetector."""
         chars = story.get("characters") or []
@@ -323,15 +372,24 @@ class StoryGenerator:
         story = self.repetition_detector.clean_and_deduplicate(story)
 
         scenes = story.get("scenes") or []
+        used_enrichments: set[str] = set()
+        enrich_idx = 0
         for sc in scenes:
             narr = (sc.get("narration") or "").strip()
-            # If narration was an ultra-short stub, enrich it with a concrete situational detail
+            # If narration was an ultra-short stub, enrich it with a unique situational detail
             if narr and len(narr) < 140:
-                sc["narration"] = (
-                    narr
-                    + " उसने कमरे के चारों तरफ नज़र दौड़ाई तो धूल भरी अलमारी पर उंगलियों के ताज़ा निशान दिखाई दिए। "
-                    + "खिड़की का पर्दा हल्का सा हिला, जैसे कोई अभी-अभी वहाँ से बाहर निकला हो।"
-                )
+                chosen = None
+                for cand in self.DIVERSE_ATMOSPHERIC_ENRICHMENTS:
+                    if cand not in used_enrichments and cand not in narr:
+                        chosen = cand
+                        used_enrichments.add(cand)
+                        break
+                if chosen is None:
+                    chosen = self.DIVERSE_ATMOSPHERIC_ENRICHMENTS[
+                        enrich_idx % len(self.DIVERSE_ATMOSPHERIC_ENRICHMENTS)
+                    ]
+                    enrich_idx += 1
+                sc["narration"] = f"{narr} {chosen}"
 
         if scenes:
             if not story.get("hook_opening"):
@@ -474,16 +532,17 @@ Return JSON:
 
     def _generate_fallback_story(self, req: StoryGenerationRequest, topic: dict[str, Any]) -> dict[str, Any]:
         """Procedural story generator adhering strictly to SHOW, DON'T TELL with ZERO vague summaries."""
+        category = get_category(req.category_id)
         blueprint = self.blueprint_gen._procedural_fallback_blueprint(
             genre=req.genre,
-            category_name="रहस्य",
+            category_name=category.name_hi,
             topic=topic,
             target_scene_count=5 if req.is_short else 8,
         )
         return self.scene_writer._procedural_scene_story(
             blueprint=blueprint,
             genre=req.genre,
-            category_name="रहस्य",
+            category_name=category.name_hi,
             target_scene_count=5 if req.is_short else 8,
             is_short=req.is_short,
         )

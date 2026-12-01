@@ -11,7 +11,7 @@ from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
 
 from app.config import get_settings
 from app.images.character_manager import CharacterManager
-from app.images.cloudflare_image import CloudflareImageGenerator
+from app.images.cloudflare_image import CloudflareImageGenerator, CloudflareImageQuotaExceeded
 from app.images.image_validator import is_valid_scene_image
 from app.images.prompt_builder import build_sdxl_prompt
 
@@ -100,6 +100,8 @@ class ImageGenerator:
                 self.cf_images.generate(prompt, out, size, seed=seed)
                 if is_valid_scene_image(out):
                     return
+            except CloudflareImageQuotaExceeded:
+                raise
             except Exception as exc:
                 last_err = exc
                 err_msg = str(exc).lower()
@@ -146,6 +148,7 @@ class ImageGenerator:
             generate_indices = {int(i * step) for i in range(max_cloud)}
             generate_indices.add(0)  # always include the opening scene
 
+        cf_exhausted = False
         for idx, scene in enumerate(scenes):
             sn = scene.get("scene_number", len(paths) + 1)
             prompt = build_sdxl_prompt(story, scene)
@@ -172,10 +175,13 @@ class ImageGenerator:
                 except Exception as exc:
                     logger.warning("ComfyUI failed scene %s: %s", sn, exc)
 
-            if not generated and self.cf_images.is_available():
+            if not generated and not cf_exhausted and self.cf_images.is_available():
                 try:
                     self._generate_cloudflare_with_retries(prompt, out, size, char_mgr, scene)
                     generated = is_valid_scene_image(out)
+                except CloudflareImageQuotaExceeded as exc:
+                    cf_exhausted = True
+                    logger.warning("Cloudflare quota exhausted on scene %s (%s); using fallback.", sn, exc)
                 except Exception as exc:
                     logger.error("Cloudflare image failed scene %s: %s", sn, exc)
 

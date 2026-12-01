@@ -121,6 +121,16 @@ class ContentPipeline:
             output_mgr = OutputManager(work_dir)
             output_mgr.dirs["audio"].mkdir(parents=True, exist_ok=True)
 
+            # Generate dedicated AI story-matched thumbnail FIRST so it gets priority cloud budget
+            thumb_variants, thumb_concepts, best_thumb = self.thumb_engine.generate(
+                story,
+                selection.category_id,
+                None,
+                output_mgr.dirs["thumbnail"],
+                count=3,
+                all_scene_images=None,
+            )
+
             image_paths, image_prompts = self.images.generate_scene_images(
                 story, output_mgr.dirs["images"], aspect
             )
@@ -154,14 +164,6 @@ class ContentPipeline:
             result["steps"].append("video_rendered")
             result["video_path"] = str(final_path)
 
-            thumb_variants, thumb_concepts, best_thumb = self.thumb_engine.generate(
-                story,
-                selection.category_id,
-                image_paths[0],
-                output_mgr.dirs["thumbnail"],
-                count=3,
-                all_scene_images=image_paths,
-            )
             thumb_hi = thumb_concepts[0].get("hindi_text") if thumb_concepts else None
             seo = self.seo_gen.generate_full_package(
                 story,
