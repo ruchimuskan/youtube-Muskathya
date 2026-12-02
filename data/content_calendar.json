@@ -112,6 +112,38 @@
       "category_id": "horror_mystery",
       "video_path": "output/story_019/final/final_video.mp4",
       "youtube_url": "https://www.youtube.com/watch?v=baafGLI9cus"
+    },
+    {
+      "id": 15,
+      "category_id": "detective_riddle",
+      "topic": "जासूसी पहेली और रहस्य",
+      "format_mode": "short",
+      "status": "generating",
+      "created_at": "2026-12-02T05:45:22.278869+00:00"
+    },
+    {
+      "id": 16,
+      "story_id": 69,
+      "status": "generated",
+      "updated_at": "2026-12-02T05:51:17.838440+00:00",
+      "category_id": "detective_riddle",
+      "video_path": "output/story_069/final/final_video.mp4"
+    },
+    {
+      "id": 17,
+      "category_id": "detective_riddle",
+      "topic": "जासूसी पहेली और रहस्य",
+      "format_mode": "short",
+      "status": "generating",
+      "created_at": "2026-12-02T06:13:37.635641+00:00"
+    },
+    {
+      "id": 18,
+      "story_id": 72,
+      "status": "generated",
+      "updated_at": "2026-12-02T06:19:11.576918+00:00",
+      "category_id": "detective_riddle",
+      "video_path": "output/story_072/final/final_video.mp4"
     }
   ]
 }

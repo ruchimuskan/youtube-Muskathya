@@ -41,6 +41,48 @@
       "seed_id": "horror_mystery:6-9-4-8-11-5-4-7",
       "fingerprint": "f5ccd81b1ee951523d2d497e",
       "created_at": "2026-12-01T10:19:40.769977+00:00"
+    },
+    {
+      "title": "जैसलमेर का अनसुलझा रहस्य: धुंधली ब्लैक-एंड-व्हाइट पारिवारिक तस्वीर और अदिति",
+      "category_id": "horror_mystery",
+      "seed_id": "horror_mystery:0-5-2-9-5-4-3-0",
+      "fingerprint": "78b376892ccee2a203b1bc13",
+      "created_at": "2026-12-02T05:54:19.249788+00:00"
+    },
+    {
+      "title": "कोलकाता का अनसुलझा रहस्य: बिना तारीख वाला लाल लाख से सील लिफाफा और तारा",
+      "category_id": "horror_mystery",
+      "seed_id": "horror_mystery:5-3-5-6-2-5-3-5",
+      "fingerprint": "0e3e3898b26bccb0b3d19336",
+      "created_at": "2026-12-02T06:00:49.500977+00:00"
+    },
+    {
+      "title": "मसूरी का अनसुलझा रहस्य: हाथ से बुना लाल शॉल और सिद्धार्थ",
+      "category_id": "horror_mystery",
+      "seed_id": "horror_mystery:2-16-8-6-14-4-1-7",
+      "fingerprint": "3fe598182cf8d559756a99a1",
+      "created_at": "2026-12-02T06:50:10.503976+00:00"
+    },
+    {
+      "title": "कालका-शिमला रात का अनसुलझा रहस्य: ताँबे का पुराना ताबीज़ और अवनि",
+      "category_id": "horror_mystery",
+      "seed_id": "horror_mystery:3-13-3-1-0-9-3-4",
+      "fingerprint": "ebf5a276d65250289c8b8482",
+      "created_at": "2026-12-02T07:04:15.396523+00:00"
+    },
+    {
+      "title": "मसूरी का अनसुलझा रहस्य: धुंधली ब्लैक-एंड-व्हाइट पारिवारिक तस्वीर और अर्जुनेश",
+      "category_id": "horror_mystery",
+      "seed_id": "horror_mystery:2-18-4-7-5-9-4-5",
+      "fingerprint": "423972cb7e28b6f9237f6ae6",
+      "created_at": "2026-12-02T07:36:14.341339+00:00"
+    },
+    {
+      "title": "कोच्चि का अनसुलझा रहस्य: हाथ से बुना लाल शॉल और रचित",
+      "category_id": "suspense_thriller",
+      "seed_id": "suspense_thriller:7-14-4-1-14-8-4-7",
+      "fingerprint": "1ae0b8e0f0aaaaf20f094630",
+      "created_at": "2026-12-02T07:44:21.512154+00:00"
     }
   ],
   "seen_fingerprints": [
@@ -49,7 +91,13 @@
     "a17067d2d0af9e6638985849",
     "b789a4e4507350d4dd178fb3",
     "a15623d608db7b1c46cfcd2b",
-    "f5ccd81b1ee951523d2d497e"
+    "f5ccd81b1ee951523d2d497e",
+    "78b376892ccee2a203b1bc13",
+    "0e3e3898b26bccb0b3d19336",
+    "3fe598182cf8d559756a99a1",
+    "ebf5a276d65250289c8b8482",
+    "423972cb7e28b6f9237f6ae6",
+    "1ae0b8e0f0aaaaf20f094630"
   ],
   "seen_seed_ids": [
     "horror_mystery:2-13-4-8-15-2-4-2",
@@ -57,6 +105,12 @@
     "horror_mystery:0-9-4-2-15-8-1-1",
     "horror_mystery:1-4-3-5-1-9-5-1",
     "horror_mystery:6-7-4-9-3-6-1-7",
-    "horror_mystery:6-9-4-8-11-5-4-7"
+    "horror_mystery:6-9-4-8-11-5-4-7",
+    "horror_mystery:0-5-2-9-5-4-3-0",
+    "horror_mystery:5-3-5-6-2-5-3-5",
+    "horror_mystery:2-16-8-6-14-4-1-7",
+    "horror_mystery:3-13-3-1-0-9-3-4",
+    "horror_mystery:2-18-4-7-5-9-4-5",
+    "suspense_thriller:7-14-4-1-14-8-4-7"
   ]
 }

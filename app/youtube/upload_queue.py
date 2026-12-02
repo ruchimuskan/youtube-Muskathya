@@ -33,11 +33,12 @@ def _save(items: list[dict[str, Any]]) -> None:
     QUEUE_PATH.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def can_upload_today() -> bool:
+def can_upload_today(format_mode: str | None = None) -> bool:
     settings = get_settings()
     with session_scope() as session:
-        count = Repository(session).uploads_today_count()
-    return count < settings.max_daily_uploads
+        count = Repository(session).uploads_today_count(format_mode=format_mode)
+    limit = settings.max_daily_short_uploads if format_mode == "short" else settings.max_daily_uploads
+    return count < limit
 
 
 def enqueue(
@@ -63,6 +64,7 @@ def enqueue(
         "video_path": video_path,
         "thumbnail_path": thumbnail_path,
         "metadata": metadata,
+        "format_mode": "short" if "#shorts" in (metadata.get("title") or "").lower() else "long",
         "publish_at": publish_at_utc.isoformat(),
         "queued_at": datetime.now(ZoneInfo("UTC")).isoformat(),
         "reason": reason,
@@ -88,18 +90,17 @@ def process_due(*, force: bool = False) -> list[dict[str, Any]]:
     if not items:
         return []
 
-    if not can_upload_today():
-        logger.info("Upload queue: daily quota full — will retry on next run")
-        return []
-
     uploader = YouTubeUploader()
     done: list[dict[str, Any]] = []
     remaining: list[dict[str, Any]] = []
 
     for idx, item in enumerate(items):
-        if not can_upload_today():
-            remaining.extend(items[idx:])
-            break
+        item_fmt = item.get("format_mode") or (
+            "short" if "#shorts" in ((item.get("metadata") or {}).get("title") or "").lower() else "long"
+        )
+        if not can_upload_today(format_mode=item_fmt):
+            remaining.append(item)
+            continue
 
         pub_raw = item.get("publish_at")
         if pub_raw and not force:

@@ -119,7 +119,7 @@ class Repository:
         job.error_message = error
         job.finished_at = datetime.now(timezone.utc)
 
-    def uploads_today_count(self) -> int:
+    def uploads_today_count(self, format_mode: str | None = None) -> int:
         from zoneinfo import ZoneInfo
 
         from app.config import get_settings
@@ -127,9 +127,17 @@ class Repository:
         tz = ZoneInfo(get_settings().timezone)
         today = datetime.now(tz).date()
         rows = self.session.scalars(select(YouTubeUpload))
-        return sum(
-            1
-            for u in rows
-            if u.uploaded_at
-            and u.uploaded_at.replace(tzinfo=timezone.utc).astimezone(tz).date() == today
-        )
+        total = 0
+        for u in rows:
+            if not (
+                u.uploaded_at
+                and u.uploaded_at.replace(tzinfo=timezone.utc).astimezone(tz).date() == today
+            ):
+                continue
+            if format_mode in ("short", "long"):
+                aspect = (u.video_asset.aspect_ratio if u.video_asset else None) or "16:9"
+                u_fmt = "short" if aspect == "9:16" else "long"
+                if u_fmt != format_mode:
+                    continue
+            total += 1
+        return total

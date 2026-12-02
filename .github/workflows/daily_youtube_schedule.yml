@@ -1,20 +1,22 @@
 name: Daily YouTube (IST)
 
-# Triggered accurately at 3:00 PM IST and 6:00 PM IST by cron-job.org via repository_dispatch.
+# Triggered accurately at 1:00 PM IST (Short), 3:00 PM IST (Long), and 6:00 PM IST by cron-job.org via repository_dispatch.
 # GitHub native 'schedule' is commented out because GitHub-hosted runners delay cron by 5-7 hours
 # causing duplicate ghost runs late at night (e.g. at 21:26 and 23:50 IST).
 on:
   # schedule:
-  #   - cron: "30 9 * * *"   # 3:00 PM IST (delayed on free GitHub runners)
+  #   - cron: "30 7 * * *"   # 1:00 PM IST (Short)
+  #   - cron: "30 9 * * *"   # 3:00 PM IST (Long, delayed on free GitHub runners)
   #   - cron: "30 12 * * *"  # 6:00 PM IST (delayed on free GitHub runners)
   repository_dispatch:
-    types: [daily_pipeline, upload_queue]
+    types: [daily_short, daily_pipeline, upload_queue]
   workflow_dispatch:
     inputs:
       job:
         description: Which job to run
         type: choice
         options:
+          - short
           - pipeline
           - upload_queue
         default: pipeline
@@ -24,6 +26,90 @@ env:
   PUBLISHING_MODE: schedule
 
 jobs:
+  daily_short:
+    timeout-minutes: 60
+    env:
+      PIPELINE_GENERATE: "true"
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+    if: >-
+      github.event.schedule == '30 7 * * *' ||
+      (github.event_name == 'workflow_dispatch' && github.event.inputs.job == 'short') ||
+      (github.event_name == 'repository_dispatch' && github.event.action == 'daily_short')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Daily cache key (IST)
+        id: cachekey
+        run: echo "key=pipeline-$(TZ=Asia/Kolkata date +%Y%m%d)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore pipeline data cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            data
+            output
+          key: ${{ steps.cachekey.outputs.key }}
+
+      - name: Materialize OAuth (no Mac)
+        env:
+          GOOGLE_CLIENT_SECRETS_JSON: ${{ secrets.GOOGLE_CLIENT_SECRETS_JSON }}
+          YOUTUBE_OAUTH_TOKENS_JSON: ${{ secrets.YOUTUBE_OAUTH_TOKENS_JSON }}
+        run: bash scripts/ci/materialize_oauth.sh
+
+      - name: System deps (ffmpeg, piper voice)
+        run: bash scripts/ci/install_cloud_deps.sh
+
+      - name: Python deps
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: |
+          python -m venv .venv
+          source .venv/bin/activate
+          pip install -q -r requirements.txt
+          pip install -q onnxruntime
+          bash scripts/ci/verify_ci_stack.sh
+
+      - name: Preflight
+        run: bash scripts/preflight_automation.sh
+
+      - name: Run daily 1 PM Detective Short + upload
+        run: |
+          source .venv/bin/activate
+          python -m app.main init-db
+          python -m app.main generate --upload --category "${DAILY_SHORT_CATEGORY_ID:-detective_riddle}" --format short --ending-mode "${DETECTIVE_ENDING_MODE:-comment_challenge}" --idempotency-key "gha-short-${{ github.run_id }}" 2>&1 | tee /tmp/short_output.log
+          EXIT_CODE=${PIPESTATUS[0]}
+          echo "=== SHORT PIPELINE EXIT CODE: $EXIT_CODE ==="
+          if [[ $EXIT_CODE -ne 0 ]]; then
+            tail -120 /tmp/short_output.log
+            exit $EXIT_CODE
+          fi
+        env:
+          AI_PROVIDER: ${{ vars.AI_PROVIDER || 'cloudflare' }}
+          CLOUDFLARE_MODEL: ${{ vars.CLOUDFLARE_MODEL || '@cf/meta/llama-3.3-70b-instruct-fp8-fast' }}
+          CLOUDFLARE_IMAGE_ENABLED: "true"
+          COMFYUI_ENABLED: "false"
+          ALLOW_PLACEHOLDER_IMAGES: "true"
+          EMERGENCY_STOP: ${{ vars.EMERGENCY_STOP || 'false' }}
+          TIMEZONE: Asia/Kolkata
+          PUBLISHING_MODE: immediate
+          DAILY_SHORT_CATEGORY_ID: ${{ vars.DAILY_SHORT_CATEGORY_ID || 'detective_riddle' }}
+          DETECTIVE_ENDING_MODE: ${{ vars.DETECTIVE_ENDING_MODE || 'comment_challenge' }}
+          PIPER_LENGTH_SCALE: "1.08"
+
+      - name: Save pipeline cache on success
+        if: success()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            data
+            output
+          key: ${{ steps.cachekey.outputs.key }}
+
   pipeline:
     timeout-minutes: 120
     env:

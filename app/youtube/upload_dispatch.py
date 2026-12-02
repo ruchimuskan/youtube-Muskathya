@@ -21,6 +21,7 @@ def dispatch_youtube_upload(
     thumbnail_path: Path | None,
     metadata: dict[str, Any],
     story_id: int | None = None,
+    format_mode: str = "long",
 ) -> dict[str, Any]:
     """
     Upload now if daily quota allows; otherwise queue for the next 6 PM IST slot.
@@ -28,7 +29,7 @@ def dispatch_youtube_upload(
     """
     settings = get_settings()
 
-    if not can_upload_today():
+    if not can_upload_today(format_mode=format_mode):
         slot = PublishScheduler().next_slot_when_quota_exhausted()
         entry = enqueue(
             video_asset_id=video_asset_id,
@@ -47,7 +48,8 @@ def dispatch_youtube_upload(
 
     privacy = settings.privacy_mode
     publish_at: datetime | None = None
-    if settings.publishing_mode == "schedule":
+    # Shorts publish immediately at their scheduled run (1:00 PM IST); long videos keep 6 PM slot if schedule mode
+    if settings.publishing_mode == "schedule" and format_mode != "short":
         publish_at = PublishScheduler().next_publish_time()
         if privacy == "private":
             privacy = "public"
@@ -61,6 +63,7 @@ def dispatch_youtube_upload(
             privacy=privacy,
             publish_at=publish_at,
             thumbnail_path=thumbnail_path,
+            format_mode=format_mode,
         )
         return {
             "status": "uploaded",

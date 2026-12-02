@@ -11,8 +11,20 @@ on:
         description: Optional idempotency key
         required: false
         default: ""
+      category:
+        description: Optional category override (e.g. detective_riddle)
+        required: false
+        default: ""
+      format_mode:
+        description: Optional format mode (long or short)
+        required: false
+        default: ""
+      ending_mode:
+        description: Detective riddle ending mode (comment_challenge or answer_reveal)
+        required: false
+        default: "comment_challenge"
   repository_dispatch:
-    types: [generate_youtube_video]
+    types: [generate_youtube_video, generate_detective_short]
 
 jobs:
   generate:
@@ -66,7 +78,28 @@ jobs:
           fi
           EXTRA=""
           if [ -n "$KEY" ]; then
-            EXTRA="--idempotency-key $KEY"
+            EXTRA="$EXTRA --idempotency-key $KEY"
+          fi
+          CAT="${{ inputs.category }}"
+          FMT="${{ inputs.format_mode }}"
+          END="${{ inputs.ending_mode }}"
+          if [ "${{ github.event_name }}" = "repository_dispatch" ]; then
+            CAT="${{ github.event.client_payload.category }}"
+            FMT="${{ github.event.client_payload.format_mode }}"
+            END="${{ github.event.client_payload.ending_mode }}"
+            if [ "${{ github.event.action }}" = "generate_detective_short" ]; then
+              CAT="${CAT:-detective_riddle}"
+              FMT="${FMT:-short}"
+            fi
+          fi
+          if [ -n "$CAT" ]; then
+            EXTRA="$EXTRA --category $CAT"
+          fi
+          if [ -n "$FMT" ]; then
+            EXTRA="$EXTRA --format $FMT"
+          fi
+          if [ -n "$END" ]; then
+            EXTRA="$EXTRA --ending-mode $END"
           fi
           python -m app.main generate $UPLOAD_FLAG $EXTRA
         env:

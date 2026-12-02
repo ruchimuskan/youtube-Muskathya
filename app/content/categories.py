@@ -215,6 +215,22 @@ CATEGORIES: dict[str, ContentCategory] = {
         audio_profile="folk",
         thumbnail_tone="symbolic divine light",
     ),
+    "detective_riddle": ContentCategory(
+        id="detective_riddle",
+        name_hi="जासूसी पहेली और रहस्य",
+        name_en="Detective Riddle & Mystery",
+        legacy_genre="detective_riddle",
+        default_weight=0.0,
+        audience="general",
+        story_style=(
+            "Interactive Hindi detective riddles, crime mysteries, truth-and-lie logic puzzles, "
+            "and suspense IQ challenges in 35-60s YouTube Shorts format."
+        ),
+        visual_style="cinematic 3D animated detective mystery, dramatic volumetric shadows, expressive stylized characters",
+        voice_profile="horror",
+        audio_profile="thriller",
+        thumbnail_tone="suspense, suspects lineup, question mark",
+    ),
 }
 
 

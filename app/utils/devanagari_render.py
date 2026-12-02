@@ -50,6 +50,10 @@ def _shape_buffer(text: str, font_path: str, size_px: int) -> tuple[hb.Buffer, h
     buf = hb.Buffer()
     buf.add_str(text)
     buf.guess_segment_properties()
+    if any("\u0900" <= ch <= "\u097f" for ch in text):
+        buf.script = "Deva"
+        buf.language = "hi"
+        buf.direction = "ltr"
     hb.shape(font, buf)
     return buf, font
 

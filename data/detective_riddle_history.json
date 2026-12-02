@@ -1,0 +1,30 @@
+{
+  "entries": [
+    {
+      "signature": "fc6434ec08ea4f8b1066",
+      "sub_category": "identify_the_liar",
+      "title": "इन 3 में से असली चोर कौन है? 🕵️ #Shorts",
+      "answer_name": "मिया",
+      "created_at": "2026-12-02T05:45:24.668775+00:00"
+    },
+    {
+      "signature": "ac0dfa572356360fdfa4",
+      "sub_category": "find_the_culprit",
+      "family": "truth_lie_3_0",
+      "title": "सिर्फ़ एक इंसान झूठ बोल रहा है! पकड़ पाओगे? 🔍 #Shorts",
+      "answer_name": "विवान",
+      "created_at": "2026-12-02T06:13:39.023774+00:00"
+    }
+  ],
+  "seen_signatures": [
+    "fc6434ec08ea4f8b1066",
+    "ac0dfa572356360fdfa4"
+  ],
+  "last_subcategories": [
+    "identify_the_liar",
+    "find_the_culprit"
+  ],
+  "last_families": [
+    "truth_lie_3_0"
+  ]
+}

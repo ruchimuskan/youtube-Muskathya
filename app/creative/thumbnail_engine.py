@@ -136,6 +136,17 @@ class ThumbnailEngine:
         count: int = 3,
         all_scene_images: list[Path] | None = None,
     ) -> tuple[list[Path], list[dict], Path]:
+        if category_id == "detective_riddle" or story.get("content_category_id") == "detective_riddle":
+            from app.creative.detective_thumbnail import generate_detective_thumbnail
+
+            return generate_detective_thumbnail(
+                story,
+                output_dir,
+                count=count,
+                openai_images=self.openai_images,
+                cf_images=self.images,
+            )
+
         _ = scene_image, all_scene_images
         output_dir.mkdir(parents=True, exist_ok=True)
         story_id = story.get("story_project_id")

@@ -40,13 +40,19 @@ class YouTubeUploader:
         publish_at: datetime | None = None,
         thumbnail_path: Path | None = None,
         force: bool = False,
+        format_mode: str = "long",
     ) -> dict[str, Any]:
         privacy = privacy or self.settings.privacy_mode
         if self.settings.emergency_stop:
             raise RuntimeError("Emergency stop is enabled")
 
+        limit = (
+            self.settings.max_daily_short_uploads
+            if format_mode == "short"
+            else self.settings.max_daily_uploads
+        )
         with session_scope() as session:
-            if not force and Repository(session).uploads_today_count() >= self.settings.max_daily_uploads:
+            if not force and Repository(session).uploads_today_count(format_mode=format_mode) >= limit:
                 raise RuntimeError("Maximum daily uploads reached")
 
         youtube = self._youtube()

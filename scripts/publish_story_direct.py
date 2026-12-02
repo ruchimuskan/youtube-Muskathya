@@ -86,16 +86,22 @@ def publish_direct(
     logger.info("Using thumbnail: %s", thumb_path)
     logger.info("Title: %s", title)
 
-    # Video probe & QC
+    # Video probe & QC (auto-detect 9:16 Short vs 16:9 Long)
     editor = VideoEditor()
     probe = editor.probe(video_path)
     duration = float(probe.get("format", {}).get("duration", 0))
+    streams = [s for s in probe.get("streams", []) if s.get("codec_type") == "video"]
+    vw = int(streams[0].get("width", 1920)) if streams else 1920
+    vh = int(streams[0].get("height", 1080)) if streams else 1080
+    is_short = vh > vw or raw_meta.get("main_topic") == "जासूसी पहेली" or "#Shorts" in title
+    aspect_ratio = "9:16" if is_short else "16:9"
+    format_mode = "short" if is_short else "long"
 
     qc = QualityChecker().inspect_video(
         video_path,
-        expected_aspect="16:9",
-        min_duration=30,
-        max_duration=1800,
+        expected_aspect=aspect_ratio,
+        min_duration=25 if is_short else 30,
+        max_duration=70 if is_short else 1800,
         thumbnail_path=thumb_path,
         title=title,
         story_complete=True,
@@ -104,21 +110,30 @@ def publish_direct(
     if not qc.passed:
         logger.warning("QC warnings/failures: %s", qc.critical_failures)
 
-    # Create VideoAsset in DB
+    # Reuse existing matching VideoAsset if present, else create one
     with session_scope() as session:
-        repo = Repository(session)
-        asset = repo.create_video_asset(
-            story_id=story_id,
-            local_path=str(video_path.relative_to(settings.output_dir.parent) if video_path.is_relative_to(settings.output_dir.parent) else video_path),
-            thumbnail_path=str(thumb_path) if thumb_path else None,
-            aspect_ratio="16:9",
-            duration_sec=duration,
-            qc_passed=qc.passed,
-            qc_report=qc.to_dict(),
+        existing = (
+            session.query(VideoAsset)
+            .filter(VideoAsset.story_id == story_id)
+            .order_by(VideoAsset.id.desc())
+            .first()
         )
-        asset_id = asset.id
+        if existing and existing.qc_passed:
+            asset_id = existing.id
+        else:
+            repo = Repository(session)
+            asset = repo.create_video_asset(
+                story_id=story_id,
+                local_path=str(video_path.relative_to(settings.output_dir.parent) if video_path.is_relative_to(settings.output_dir.parent) else video_path),
+                thumbnail_path=str(thumb_path) if thumb_path else None,
+                aspect_ratio=aspect_ratio,
+                duration_sec=duration,
+                qc_passed=qc.passed,
+                qc_report=qc.to_dict(),
+            )
+            asset_id = asset.id
 
-    logger.info("Created VideoAsset ID: %d", asset_id)
+    logger.info("Using VideoAsset ID: %d (%s)", asset_id, aspect_ratio)
 
     # Upload to YouTube
     uploader = YouTubeUploader()
@@ -130,6 +145,7 @@ def publish_direct(
         publish_at=None,
         thumbnail_path=thumb_path,
         force=force,
+        format_mode=format_mode,
     )
 
     logger.info("Upload successful! YouTube Video ID: %s", upload_result.get("youtube_video_id"))

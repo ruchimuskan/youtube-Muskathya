@@ -117,16 +117,19 @@ class CategorySelector:
         probs = [adjusted[i] for i in ids]
         return random.choices(ids, weights=probs, k=1)[0]
 
-    def _resolve_format(self) -> tuple[str, int, int, bool, int, int]:
+    def _resolve_format(self, format_override: str | None = None) -> tuple[str, int, int, bool, int, int]:
         from app.content.categories import format_duration_range
         from app.config import get_settings
 
         settings = get_settings()
-        mode = self.config.get("video_format_mode", "long")
-        if settings.shorts_ratio > 0 and random.random() < settings.shorts_ratio:
-            mode = "short"
-        if mode == "auto":
-            mode = random.choices(["long", "extended", "short"], weights=[0.7, 0.2, 0.1], k=1)[0]
+        if format_override in ("short", "long", "extended"):
+            mode = format_override
+        else:
+            mode = self.config.get("video_format_mode", "long")
+            if settings.shorts_ratio > 0 and random.random() < settings.shorts_ratio:
+                mode = "short"
+            if mode == "auto":
+                mode = random.choices(["long", "extended", "short"], weights=[0.7, 0.2, 0.1], k=1)[0]
         lo, hi, min_sc, max_sc = format_duration_range(mode)
         if mode == "short":
             return mode, random.randint(lo, hi), 1, True, min_sc, max_sc
@@ -139,16 +142,25 @@ class CategorySelector:
         target = random.randint(eff_lo, eff_hi)
         return mode, target, 1, False, min_sc, max_sc
 
-    def select(self, *, topic_hint: str | None = None) -> CategorySelection:
-        manual = self.config.get("manual_category_id")
+    def select(
+        self,
+        *,
+        topic_hint: str | None = None,
+        format_mode: str | None = None,
+        category_override: str | None = None,
+    ) -> CategorySelection:
+        fmt_mode, duration, aspect_dummy, is_short, min_sc, max_sc = self._resolve_format(format_mode)
+        manual = category_override or self.config.get("manual_category_id")
         enabled = [c for c in (self.config.get("enabled_categories") or []) if c in CATEGORIES]
+        if not is_short:
+            enabled = [c for c in enabled if c != "detective_riddle"]
         if not enabled:
             enabled = ["moral"]
 
         weights = self.config.get("category_weights") or {}
-        if manual and manual in enabled:
+        if manual and manual in CATEGORIES:
             category_id = manual
-            reason = f"Manual category selected in dashboard config: {manual}"
+            reason = f"Selected category: {manual}"
         elif self.config.get("auto_category_selection", True):
             category_id = self._weighted_choice(enabled, weights)
             recent = dict(self._recent_category_counts())
@@ -161,10 +173,16 @@ class CategorySelector:
             reason = "Auto selection off; using first enabled category."
 
         category = get_category(category_id)
-        fmt_mode, duration, aspect_dummy, is_short, min_sc, max_sc = self._resolve_format()
+        if category_id == "detective_riddle":
+            fmt_mode, is_short = "short", True
+            duration = 45
+            min_sc, max_sc = 5, 8
         visual = self.config.get("visual_style_override") or category.visual_style
 
-        topic = self._research_topic(category_id, category.legacy_genre, is_short, topic_hint)
+        if category_id == "detective_riddle":
+            topic = {"main_topic": topic_hint or "जासूसी पहेली और रहस्य", "search_intent": "Detective Riddle Shorts"}
+        else:
+            topic = self._research_topic(category_id, category.legacy_genre, is_short, topic_hint)
         reason += f" Topic: {topic.get('main_topic', '')}. Intent: {topic.get('search_intent', '')}"
 
         with session_scope() as session:

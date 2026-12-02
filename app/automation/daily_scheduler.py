@@ -32,12 +32,32 @@ def _run_daily_job() -> None:
     _run_publish_queue()
     now = datetime.now(ZoneInfo(settings.timezone))
     idem = f"daily-{now.strftime('%Y-%m-%dT%H:%M')}"
-    logger.info("Starting daily video job (idempotency=%s)", idem)
-    ContentPipeline().run(upload=True, idempotency_key=idem)
+    logger.info("Starting daily long video job (idempotency=%s)", idem)
+    ContentPipeline().run(upload=True, idempotency_key=idem, format_mode="long")
+
+
+def _run_daily_short_job() -> None:
+    settings = get_settings()
+    if settings.emergency_stop or not settings.daily_short_enabled:
+        return
+    now = datetime.now(ZoneInfo(settings.timezone))
+    idem = f"daily-short-{now.strftime('%Y-%m-%dT%H:%M')}"
+    logger.info(
+        "Starting daily Short job (category=%s, idempotency=%s)",
+        settings.daily_short_category_id,
+        idem,
+    )
+    ContentPipeline().run(
+        upload=True,
+        idempotency_key=idem,
+        category_id=settings.daily_short_category_id,
+        format_mode="short",
+        ending_mode=settings.detective_ending_mode,
+    )
 
 
 def start_blocking_scheduler() -> None:
-    """Run video generation daily (default 3 PM IST) and schedule YouTube publish at 6 PM."""
+    """Run daily long video + daily Detective Riddle Short + publish queue."""
     settings = get_settings()
     sched = BlockingScheduler(timezone=settings.timezone)
     sched.add_job(
@@ -49,6 +69,16 @@ def start_blocking_scheduler() -> None:
         id="daily_youtube_video",
         replace_existing=True,
     )
+    if settings.daily_short_enabled:
+        sched.add_job(
+            _run_daily_short_job,
+            CronTrigger(
+                hour=settings.daily_short_run_hour,
+                minute=settings.daily_short_run_minute,
+            ),
+            id="daily_youtube_short",
+            replace_existing=True,
+        )
     sched.add_job(
         _run_publish_queue,
         CronTrigger(
@@ -59,12 +89,13 @@ def start_blocking_scheduler() -> None:
         replace_existing=True,
     )
     logger.info(
-        "Daily scheduler started: generate at %02d:%02d %s → publish ~%02d:%02d",
+        "Daily scheduler started: long at %02d:%02d, short (%s) at %02d:%02d %s",
         settings.pipeline_daily_run_hour,
         settings.pipeline_daily_run_minute,
+        settings.daily_short_category_id,
+        settings.daily_short_run_hour,
+        settings.daily_short_run_minute,
         settings.timezone,
-        settings.publish_hour,
-        settings.publish_minute,
     )
     sched.start()
 

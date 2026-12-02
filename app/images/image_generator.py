@@ -132,6 +132,9 @@ class ImageGenerator:
         output_dir: Path,
         aspect_ratio: str = "16:9",
     ) -> tuple[list[Path], list[dict]]:
+        if story.get("content_category_id") == "detective_riddle":
+            return self._generate_detective_scene_images(story, output_dir, aspect_ratio)
+
         size = (1080, 1920) if aspect_ratio == "9:16" else (1920, 1080)
         char_mgr = CharacterManager(story)
         paths: list[Path] = []
@@ -206,6 +209,48 @@ class ImageGenerator:
                 else:
                     self._fallback_asset(out, size, prompt, category_id=category_id)
 
+            paths.append(out)
+
+        return paths, prompts_log
+
+    def _generate_detective_scene_images(
+        self,
+        story: dict,
+        output_dir: Path,
+        aspect_ratio: str = "9:16",
+    ) -> tuple[list[Path], list[dict]]:
+        """Generate 9:16 3D-styled detective scenes + crisp Devanagari UI overlays."""
+        from app.images.detective_visuals import composite_scene_overlay, create_detective_scene_art
+
+        size = (1080, 1920) if aspect_ratio == "9:16" else (1920, 1080)
+        output_dir.mkdir(parents=True, exist_ok=True)
+        scenes = story.get("scenes", [])
+        paths: list[Path] = []
+        prompts_log: list[dict] = []
+        cf_exhausted = False
+
+        for scene in scenes:
+            sn = scene.get("scene_number", len(paths) + 1)
+            prompt = (scene.get("image_prompt") or scene.get("visual_description") or "").strip()
+            raw_art = output_dir / f"scene_{sn:03d}_raw.png"
+            out = output_dir / f"scene_{sn:03d}.png"
+            prompts_log.append({"scene_number": sn, "prompt": prompt, "sdxl_prompt": prompt})
+
+            generated = False
+            if not cf_exhausted and self.cf_images.is_available():
+                try:
+                    self.cf_images.generate(prompt, raw_art, size, seed=9100 + sn * 17)
+                    generated = is_valid_scene_image(raw_art)
+                except CloudflareImageQuotaExceeded as exc:
+                    cf_exhausted = True
+                    logger.warning("Detective scene %s Cloudflare quota exhausted (%s); using 3D fallback.", sn, exc)
+                except Exception as exc:
+                    logger.warning("Detective scene %s Cloudflare image failed: %s", sn, exc)
+
+            if not generated:
+                create_detective_scene_art(scene, story, raw_art, size=size)
+
+            composite_scene_overlay(raw_art, scene, out)
             paths.append(out)
 
         return paths, prompts_log

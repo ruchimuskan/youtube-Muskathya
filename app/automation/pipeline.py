@@ -54,6 +54,10 @@ class ContentPipeline:
         idempotency_key: str | None = None,
         category_id: str | None = None,
         topic_hint: str | None = None,
+        format_mode: str | None = None,
+        ending_mode: str | None = None,
+        sub_category: str | None = None,
+        difficulty: str | None = None,
     ) -> dict[str, Any]:
         if self.settings.emergency_stop:
             raise RuntimeError("Emergency stop enabled")
@@ -65,15 +69,11 @@ class ContentPipeline:
         result: dict[str, Any] = {"steps": []}
 
         try:
-            selection = self.category_selector.select(topic_hint=topic_hint)
-            if category_id:
-                from app.content.categories import get_category
-
-                cat = get_category(category_id)
-                selection.category_id = category_id
-                selection.legacy_genre = cat.legacy_genre
-                selection.category_name_hi = cat.name_hi
-                selection.selection_reason = f"CLI override: {category_id}"
+            selection = self.category_selector.select(
+                topic_hint=topic_hint,
+                format_mode=format_mode,
+                category_override=category_id,
+            )
 
             target = selection.target_duration_sec
             is_short = selection.is_short
@@ -98,19 +98,47 @@ class ContentPipeline:
             voice_plan = self.voice_director.plan(selection.category_id, {"suspense_level": 5})
             story: dict[str, Any] | None = None
 
-            req = StoryGenerationRequest(
-                language=self.settings.default_language,
-                genre=selection.legacy_genre,
-                target_duration_sec=target,
-                is_short=is_short,
-                category_id=selection.category_id,
-                topic_research=selection.topic_research,
-                min_scenes=selection.min_scenes,
-                max_scenes=selection.max_scenes,
-                visual_style=selection.visual_style,
-                content_style=f"cinematic Hindi {selection.category_name_hi}",
-            )
-            story = self.story_gen.generate(req)
+            if selection.category_id == "detective_riddle":
+                from app.ai.detective_riddle_generator import DetectiveRiddleGenerator
+                from app.ai.detective_riddle_validator import validate_riddle_logic
+
+                riddle_gen = DetectiveRiddleGenerator(self.story_gen.llm)
+                story = riddle_gen.generate_riddle(
+                    sub_category=sub_category,
+                    ending_mode=ending_mode,
+                    difficulty=difficulty,
+                )
+                validation = validate_riddle_logic(story["riddle_spec"])
+                if not validation.passed:
+                    raise RuntimeError(f"Detective riddle failed logical validation: {validation.issues}")
+                with session_scope() as session:
+                    row = Repository(session).create_story(
+                        title=story.get("title", "Detective Riddle"),
+                        language=self.settings.default_language,
+                        genre="detective_riddle",
+                        target_duration_sec=int(story.get("target_duration_sec", 45)),
+                        is_short=True,
+                        story_json=story,
+                        lessons_applied={"riddle_validation": validation.to_dict()},
+                    )
+                    story["story_project_id"] = row.id
+                result["riddle_validation"] = validation.to_dict()
+                result["internal_solution"] = story.get("internal_solution")
+            else:
+                req = StoryGenerationRequest(
+                    language=self.settings.default_language,
+                    genre=selection.legacy_genre,
+                    target_duration_sec=target,
+                    is_short=is_short,
+                    category_id=selection.category_id,
+                    topic_research=selection.topic_research,
+                    min_scenes=selection.min_scenes,
+                    max_scenes=selection.max_scenes,
+                    visual_style=selection.visual_style,
+                    content_style=f"cinematic Hindi {selection.category_name_hi}",
+                )
+                story = self.story_gen.generate(req)
+
             story["voice_plan"] = voice_plan.to_dict()
             story["category_selection_reason"] = selection.selection_reason
             result["steps"].append("story_generated")
@@ -213,8 +241,8 @@ class ContentPipeline:
             if vstreams:
                 result["resolution"] = f"{vstreams[0].get('width')}x{vstreams[0].get('height')}"
 
-            qc_min = 60.0 if not is_short else 20.0
-            qc_max = 1200.0 if not is_short else 120.0
+            qc_min = 60.0 if not is_short else (30.0 if selection.category_id == "detective_riddle" else 20.0)
+            qc_max = 1200.0 if not is_short else (68.0 if selection.category_id == "detective_riddle" else 120.0)
             qc = self.qc.inspect_video(
                 final_path,
                 expected_aspect=aspect,
@@ -275,12 +303,20 @@ class ContentPipeline:
                     "tags": seo.get("tags", []),
                     "category_id": seo.get("category_id", "24"),
                 }
+                if selection.category_id == "detective_riddle":
+                    from app.ai.detective_riddle_validator import validate_riddle_logic
+
+                    val_res = validate_riddle_logic(story["riddle_spec"])
+                    if not val_res.passed:
+                        raise RuntimeError(f"Refusing upload — riddle validation failed: {val_res.issues}")
+
                 upload_row = dispatch_youtube_upload(
                     video_asset_id=result["video_asset_id"],
                     video_path=final_path,
                     thumbnail_path=best_thumb,
                     metadata=meta,
                     story_id=story_id,
+                    format_mode="short" if is_short else "long",
                 )
                 result["upload_status"] = upload_row.get("status")
                 result["scheduled_publish_at"] = upload_row.get("publish_at")

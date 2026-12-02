@@ -39,6 +39,10 @@ def cmd_generate(args: argparse.Namespace) -> None:
         idempotency_key=args.idempotency_key,
         category_id=getattr(args, "category", None),
         topic_hint=getattr(args, "topic", None),
+        format_mode=getattr(args, "format_mode", None),
+        ending_mode=getattr(args, "ending_mode", None),
+        sub_category=getattr(args, "sub_category", None),
+        difficulty=getattr(args, "difficulty", None),
     )
     print(result)
 
@@ -186,12 +190,36 @@ def main(argv: list[str] | None = None) -> int:
     gen.add_argument(
         "--category",
         default=None,
-        help="Override auto category (e.g. moral, horror_mystery, village_life)",
+        help="Override auto category (e.g. detective_riddle, moral, horror_mystery, village_life)",
     )
     gen.add_argument(
         "--topic",
         default=None,
         help="Story topic hint in Hindi (e.g. भगवान शिव और भक्त की कहानी)",
+    )
+    gen.add_argument(
+        "--format",
+        dest="format_mode",
+        default=None,
+        choices=["long", "short", "extended"],
+        help="Video format mode (short = 9:16 YouTube Shorts, long = 16:9)",
+    )
+    gen.add_argument(
+        "--ending-mode",
+        default=None,
+        choices=["comment_challenge", "answer_reveal"],
+        help="Detective riddle ending mode (default: comment_challenge)",
+    )
+    gen.add_argument(
+        "--sub-category",
+        default=None,
+        help="Optional detective riddle sub-category ID (e.g. find_the_thief, fake_alibi, locked_room_mystery)",
+    )
+    gen.add_argument(
+        "--difficulty",
+        default=None,
+        choices=["easy", "medium", "hard"],
+        help="Detective riddle difficulty",
     )
 
     sub.add_parser("oauth-url", help="Print Google OAuth authorization URL")

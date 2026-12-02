@@ -88,6 +88,11 @@ JSON schema:
         topic_research: dict[str, Any],
         thumbnail_text: str | None = None,
     ) -> dict[str, Any]:
+        if category_id == "detective_riddle" or story.get("content_category_id") == "detective_riddle":
+            return self._generate_detective_riddle_seo(
+                story, thumbnail_text=thumbnail_text
+            )
+
         base = self.generate(story, language)
         titles = base.get("title_variations") or []
         if len(titles) < 5:
@@ -142,4 +147,113 @@ Create promotional copy. Hindi Devanagari. No false claims. JSON:
             "hashtags_text": extra_data.get("hashtags_text"),
             "seo_report": extra_data.get("seo_report"),
             "selected_title": base.get("recommended_title"),
+        }
+
+    def _generate_detective_riddle_seo(
+        self, story: dict[str, Any], *, thumbnail_text: str | None = None
+    ) -> dict[str, Any]:
+        """Dedicated curiosity-driven SEO metadata + internal answer storage for Detective Shorts."""
+        riddle = story.get("riddle_spec") or {}
+        sol = story.get("internal_solution") or {}
+        arch = story.get("video_archetype") or riddle.get("video_archetype") or "truth_lie"
+        sub_hi = riddle.get("sub_category_hi") or "जासूसी पहेली"
+        suspects = riddle.get("suspects") or []
+        n_susp = len(suspects)
+        hashtags = [
+            "#HindiRiddles",
+            "#DetectiveRiddle",
+            "#BrainTeaser",
+            "#IQTest",
+            "#Mystery",
+            "#Paheli",
+            "#Shorts",
+        ]
+        hashtags_text = " ".join(hashtags)
+        if arch == "escape_door":
+            titles = [
+                "कौन सा दरवाज़ा आपको ज़िंदा बचाएगा? 🚪 #Shorts",
+                "3 दरवाज़े, सिर्फ़ 1 सुरक्षित रास्ता! #Shorts",
+                "5 सेकंड में सही दरवाज़ा चुनें! 🧠 #Shorts",
+                story.get("title") or "एस्केप रूम पहेली सुलझाओ! #Shorts",
+            ]
+            pinned = "आप कौन सा दरवाज़ा चुनेंगे — 1, 2 या 3? वजह कमेंट में लिखिए! 🚪👇"
+            default_thumb = "कौन सा दरवाज़ा?"
+        elif arch == "iq_sequence":
+            titles = [
+                "99% लोग इस IQ पहेली में फेल! 🧠 #Shorts",
+                "5 सेकंड में अगला नंबर बताओ! 🔢 #Shorts",
+                "सिर्फ़ तेज़ दिमाग वाले ही पैटर्न तोड़ पाएंगे! ⚡ #Shorts",
+                story.get("title") or "IQ टेस्ट चैलेंज! #Shorts",
+            ]
+            pinned = "सवालिया निशान की जगह कौन सा नंबर आएगा? A, B, C या D कमेंट में लिखें! 🧠👇"
+            default_thumb = "अगला नंबर क्या?"
+        else:
+            count_lbl = n_susp or 3
+            titles = [
+                f"इन {count_lbl} में चोर कौन है? 🕵️ #Shorts",
+                "सिर्फ एक इंसान झूठ बोल रहा है! #Shorts",
+                "क्या आप 5 सेकंड में चोर पकड़ सकते हैं? 🔍 #Shorts",
+                f"{sub_hi}: इस रहस्य को सुलझाकर दिखाओ! #Shorts",
+                story.get("title") or "असली अपराधी पहचानो! 🧠 #Shorts",
+            ]
+            pinned = "आपका जवाब क्या है? A, B या C — नाम और वजह कमेंट में लिखिए! 🕵️👇"
+            default_thumb = "चोर कौन है?"
+        rec_title = story.get("title") or titles[0]
+        synopsis = story.get("synopsis") or f"{riddle.get('location_hi', '')} का रहस्यमयी केस।"
+        description = (
+            f"{rec_title}\n\n"
+            f"{synopsis}\n\n"
+            "पहेली को ध्यान से समझिए और अपना जवाब कमेंट में लिखिए!\n\n"
+            f"{hashtags_text}"
+        )
+        return {
+            "main_topic": sub_hi,
+            "keywords": [
+                "hindi riddles",
+                "detective riddle",
+                "paheli in hindi",
+                "brain teaser",
+                "iq test hindi",
+                "mystery shorts",
+            ],
+            "long_tail_keywords": [
+                "chor kaun hai paheli",
+                "hindi detective mystery shorts",
+                "logical puzzle in hindi",
+            ],
+            "title_variations": titles,
+            "recommended_title": rec_title[:95],
+            "selected_title": rec_title[:95],
+            "description": description,
+            "tags": [
+                "hindi riddles",
+                "detective riddle",
+                "paheli",
+                "brain teaser",
+                "iq test",
+                "mystery shorts",
+                "hindi mystery",
+                "chor kaun hai",
+                "shorts",
+            ],
+            "hashtags": hashtags,
+            "hashtags_text": hashtags_text,
+            "category_id": "24",
+            "playlist_suggestion": "हिंदी जासूसी पहेलियाँ (Detective Riddles)",
+            "pinned_comment": pinned,
+            "thumbnail_headline": thumbnail_text or default_thumb,
+            "title_selection_reason": "High-curiosity interactive detective challenge for Hindi Shorts",
+            "promotional_caption": f"{rec_title} — क्या आप 5 सेकंड में पकड़ पाएंगे?",
+            "internal_solution": {
+                "correct_answer_id": sol.get("correct_answer_id"),
+                "correct_answer_name": sol.get("correct_answer_name"),
+                "logical_explanation_hi": sol.get("logical_explanation_hi"),
+            },
+            "seo_report": {
+                "primary_keyword": "hindi riddles",
+                "secondary_keywords": ["detective riddle", "paheli", "iq test"],
+                "search_intent": "Interactive Hindi logic & detective puzzle Shorts",
+                "audience_fit": "Hindi-speaking brain teaser & mystery viewers",
+                "competition_note": "Mathematically validated single-answer riddle",
+            },
         }

@@ -57,6 +57,24 @@ def _dispatch_jobs(repo: str, pat: str) -> list[dict[str, Any]]:
     }
     return [
         {
+            "title": "Muskathya — 1PM IST Detective Short + YouTube upload",
+            "url": url,
+            "event_type": "daily_short",
+            "schedule": {
+                "timezone": "Asia/Kolkata",
+                "expiresAt": 0,
+                "hours": [13],
+                "minutes": [0],
+                "mdays": [-1],
+                "months": [-1],
+                "wdays": [-1],
+            },
+            "extendedData": {
+                "headers": headers,
+                "body": body_template("daily_short"),
+            },
+        },
+        {
             "title": "Muskathya — 3PM IST video + YouTube upload",
             "url": url,
             "event_type": "daily_pipeline",

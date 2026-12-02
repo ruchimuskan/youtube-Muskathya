@@ -45,6 +45,12 @@ class Settings(BaseSettings):
     story_max_scenes: int = 22
     story_min_quality_score: int = 85
     max_daily_uploads: int = 1
+    max_daily_short_uploads: int = 1
+    daily_short_enabled: bool = True
+    daily_short_category_id: str = "detective_riddle"
+    daily_short_run_hour: int = 13
+    daily_short_run_minute: int = 0
+    detective_ending_mode: Literal["comment_challenge", "answer_reveal"] = "comment_challenge"
     privacy_mode: Literal["private", "unlisted", "public"] = "public"
     publishing_mode: Literal["immediate", "schedule"] = "schedule"
     publish_hour: int = 18

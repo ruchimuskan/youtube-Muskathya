@@ -47,6 +47,10 @@ def publish_story(
     OutputManager(work_dir).save_full_story_json(story)
 
     category_id = story.get("content_category_id", default_category)
+    is_short = bool(story.get("is_short")) or category_id == "detective_riddle"
+    expected_aspect = "9:16" if is_short else "16:9"
+    format_mode = "short" if is_short else "long"
+
     thumb_dir = work_dir / "thumbnail"
     thumb_dir.mkdir(parents=True, exist_ok=True)
     images = sorted((work_dir / "images").glob("scene_*.png"))
@@ -71,9 +75,9 @@ def publish_story(
     duration = float(probe.get("format", {}).get("duration", 0))
     qc = QualityChecker().inspect_video(
         video_path,
-        expected_aspect="16:9",
-        min_duration=60,
-        max_duration=1200,
+        expected_aspect=expected_aspect,
+        min_duration=25 if is_short else 60,
+        max_duration=70 if is_short else 1200,
         thumbnail_path=best_thumb,
         title=seo["recommended_title"],
         story_complete=bool(story.get("ending")),
@@ -96,7 +100,7 @@ def publish_story(
             story_id=story_id,
             local_path=str(video_path),
             thumbnail_path=str(best_thumb),
-            aspect_ratio="16:9",
+            aspect_ratio=expected_aspect,
             qc_passed=qc.passed,
             qc_report=qc.to_dict(),
         )
@@ -126,6 +130,7 @@ def publish_story(
                 "category_id": seo.get("category_id", "24"),
             },
             story_id=story_id,
+            format_mode=format_mode,
         )
         result["upload_status"] = upload_info.get("status")
         result["scheduled_publish_at"] = upload_info.get("publish_at")
